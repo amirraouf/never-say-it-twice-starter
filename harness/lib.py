@@ -159,12 +159,15 @@ class Ctx:
                 args += ["--" + key.replace("_", "-"), str(v)]
         return self.nsit(*args)
 
-    def session(self, prompt, max_turns=None):
+    def session(self, prompt, max_turns=None, resume=None):
+        """Run one headless session; with `resume` (a Session), continue that conversation instead."""
         cmd = ["claude", "-p", prompt, "--setting-sources", "project,local", "--plugin-dir", PLUGIN,
                "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions",
                "--max-turns", str(max_turns or self.max_turns)]
         if self.model:
             cmd += ["--model", self.model]
+        if resume is not None and resume.session_id:
+            cmd += ["--resume", resume.session_id]
         k = len(self.sessions) + 1
         try:
             proc = subprocess.run(cmd, cwd=self.project, env=self.env(), capture_output=True,

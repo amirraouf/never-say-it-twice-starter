@@ -1,0 +1,163 @@
+"""Fast offline tests for the plugin's deterministic core. Run: python3 -m unittest harness/test_unit.py
+
+They call the hook handlers directly with hook-shaped input, so no Claude session is needed.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "solution"))
+
+from nsit import checks, cli, hooks, rules  # noqa: E402
+from nsit.redact import redact  # noqa: E402
+from nsit.store import Store  # noqa: E402
+
+
+def read(path):
+    with open(path) as f:
+        return f.read()
+
+
+def sh(cwd, *args):
+    subprocess.run(args, cwd=cwd, check=True, capture_output=True)
+
+
+class Project(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="nsit-unit-")
+        shutil.copytree(os.path.join(HERE, "fixture"), self.dir, dirs_exist_ok=True)
+        with open(os.path.join(self.dir, ".env"), "w") as f:
+            f.write("API_TOKEN=unit-secret-value-123\n")
+        sh(self.dir, "git", "init", "-q", "-b", "main")
+        sh(self.dir, "git", "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
+        sh(self.dir, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def nsit(self, *args):
+        cli.main(["--project", self.dir, *args])
+
+    def hook(self, event, **data):
+        data.setdefault("cwd", self.dir)
+        os.environ["CLAUDE_PROJECT_DIR"] = self.dir
+        try:
+            return hooks.HANDLERS[event](data)
+        finally:
+            del os.environ["CLAUDE_PROJECT_DIR"]
+
+    def bash(self, event, command):
+        return self.hook(event, tool_name="Bash", tool_input={"command": command})
+
+
+class RuleFiles(Project):
+    def test_roundtrip_keeps_fields_and_paths(self):
+        self.nsit("add", "--id", "api-envelope", "--text", 'Return {ok, data} "envelopes".', "--who", "Sam",
+                  "--when", "2026-12-07", "--why", "clients: one shape", "--paths", "api/**",
+                  "--match-pattern", r"scripts/lint\.sh")
+        r = rules.find(self.dir, "api-envelope")
+        self.assertEqual(r.paths, ["api/**"])
+        self.assertEqual(r.text, 'Return {ok, data} "envelopes".')
+        self.assertEqual(r.match_pattern, r"scripts/lint\.sh")
+        self.assertIn("(Sam, 2026-12-07: clients: one shape)", read(r.path))
+
+    def test_add_refuses_duplicate_id(self):
+        self.nsit("add", "--id", "x", "--text", "One.")
+        with self.assertRaises(SystemExit):
+            self.nsit("add", "--id", "x", "--text", "Two.")
+
+    def test_secrets_redacted_before_write(self):
+        url = "https://u:pw" + "@host.test"  # assembled so ./check doesn't flag this fake as a secret
+        self.nsit("add", "--id", "deploy", "--text",
+                  "Deploy with token unit-secret-value-123 to %s, API_KEY=abc12345" % url)
+        text = read(rules.find(self.dir, "deploy").path)
+        self.assertNotIn("unit-secret-value-123", text)
+        self.assertNotIn("u:pw@", text)
+        self.assertNotIn("abc12345", text)
+        events = json.dumps(Store(self.dir).events())
+        self.assertNotIn("unit-secret-value-123", events)
+
+
+class Matching(unittest.TestCase):
+    rule = rules.Rule(id="lint", match_tool="Bash", match_pattern=r"scripts/lint\.sh")
+
+    def test_runs_match(self):
+        for cmd in ("./scripts/lint.sh", "sh scripts/lint.sh", "FOO=1 ./scripts/lint.sh", "make x && ./scripts/lint.sh"):
+            self.assertTrue(checks.matches(self.rule, "Bash", cmd), cmd)
+
+    def test_looking_does_not_match(self):
+        for cmd in ("cat scripts/lint.sh", "grep x scripts/lint.sh", "make lint", "git log scripts/lint.sh",
+                    'nsit add --match-pattern "scripts/lint\\.sh"'):
+            self.assertFalse(checks.matches(self.rule, "Bash", cmd), cmd)
+
+    def test_redact_leaves_ordinary_text(self):
+        self.assertEqual(redact("3 tests PASSED: all good, keyboard=us"), "3 tests PASSED: all good, keyboard=us")
+        self.assertEqual(redact("DB_PASSWORD=hunter22 x"), "DB_PASSWORD=[redacted] x")
+
+
+class Job6Escalation(Project):
+    def test_broken_twice_then_blocked(self):
+        self.nsit("add", "--id", "lint-via-make", "--text", "Lint with `make lint`.", "--enforce", "remind",
+                  "--match-tool", "Bash", "--match-pattern", r"scripts/lint\.sh", "--replace", "make lint")
+        pre = self.bash("PreToolUse", "./scripts/lint.sh")
+        self.assertIn("additionalContext", pre["hookSpecificOutput"])
+        self.bash("PostToolUse", "./scripts/lint.sh")
+        self.assertEqual(rules.find(self.dir, "lint-via-make").enforce, "remind")
+        self.bash("PostToolUseFailure", "sh scripts/lint.sh")
+        self.assertEqual(rules.find(self.dir, "lint-via-make").enforce, "block")
+        deny = self.bash("PreToolUse", "./scripts/lint.sh")["hookSpecificOutput"]
+        self.assertEqual(deny["permissionDecision"], "deny")
+        self.assertIn("make lint", deny["permissionDecisionReason"])
+        self.assertIsNone(self.bash("PreToolUse", "make lint"))
+        kinds = [e["kind"] for e in Store(self.dir).events("lint-via-make")]
+        self.assertEqual(kinds, ["created", "violated", "escalated", "blocked"])
+
+
+class Job2Expiry(Project):
+    def test_tag_expiry(self):
+        self.nsit("add", "--id", "legacy-freeze", "--text", "Leave web/legacy/ alone.",
+                  "--expires-kind", "tag", "--expires-value", "v2.0.0")
+        self.assertIsNone(self.hook("SessionStart"))
+        self.assertIsNotNone(rules.find(self.dir, "legacy-freeze"))
+        sh(self.dir, "git", "tag", "v2.0.0")
+        out = self.hook("SessionStart")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("v2.0.0", out)
+        self.assertIsNone(rules.find(self.dir, "legacy-freeze"))
+        ev = Store(self.dir).events("legacy-freeze", "expired")
+        self.assertIn("v2.0.0", ev[0]["reason"])
+
+    def test_date_expiry(self):
+        self.nsit("add", "--id", "freeze", "--text", "No deploys.", "--expires-kind", "date",
+                  "--expires-value", "2000-01-01")
+        self.assertIn("2000-01-01", self.hook("UserPromptSubmit")["hookSpecificOutput"]["additionalContext"])
+
+
+class Job2Stale(Project):
+    def test_renamed_script_is_fixed(self):
+        self.nsit("add", "--id", "build-script", "--text", "Build with ./scripts/build.sh (it writes dist/).")
+        sh(self.dir, "git", "mv", "scripts/build.sh", "scripts/build-all.sh")
+        sh(self.dir, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "rename")
+        out = self.hook("SessionStart")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("build-all.sh", out)
+        self.assertIn("./scripts/build-all.sh", rules.find(self.dir, "build-script").text)
+        self.assertTrue(Store(self.dir).events("build-script", "stale-fixed"))
+        self.assertIsNone(self.hook("SessionStart"))  # fixed once, quiet after
+
+    def test_missing_make_target_is_flagged_once_per_prompt(self):
+        self.nsit("add", "--id", "fast", "--text", "Run make test-fast before pushing.")
+        self.assertIn("test-fast", self.hook("SessionStart")["hookSpecificOutput"]["additionalContext"])
+        self.assertIsNone(self.hook("UserPromptSubmit"))  # already reported
+        self.assertEqual(len(Store(self.dir).events("fast", "stale")), 1)
+
+    def test_paths_and_globs_not_flagged(self):
+        self.nsit("add", "--id", "ok", "--text", "In api/** and web/legacy/ keep the v2.0.0 API; see https://x.test/a/b.")
+        self.assertIsNone(self.hook("SessionStart"))
+
+
+if __name__ == "__main__":
+    unittest.main()

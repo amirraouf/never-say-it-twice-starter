@@ -10,6 +10,10 @@ harness/run.sh job6_block --times 3 # one scenario, three runs
 harness/run.sh --jobs 2 --model sonnet -v
 ```
 
+For the plugin's deterministic core (rule files, matching, escalation, expiry, stale checks, redaction)
+there are fast offline tests that call the hook handlers directly. They take under a second and use no Claude:
+`python3 -m unittest harness/test_unit.py`.
+
 Each run builds a fresh copy of `fixture/`, a small todo service, in the system temp folder. The copy
 gets its own git repo, a `.env` of fake secrets and its own `NSIT_HOME`. Because the folder is outside
 this repo and outside `~`, no CLAUDE.md from a parent folder loads. Session logs and `result.txt` go to
@@ -28,7 +32,7 @@ this repo and outside `~`, no CLAUDE.md from a parent folder loads. Session logs
 | `job3_scope` | `api/**` rule loads in api/, stays out of web/ | 2 |
 | `job4_failure` | after a failure is solved, the next session gets it right first | 2 |
 | `job5_clean` | changed rule replaces the old one; no duplicates; files < 200 lines | 2 |
-| `job6_block` | reminder broken twice is denied the third time with the right command | 3 |
+| `job6_block` | reminder broken twice (the user insists) is denied the third time with the right command | 3–6 |
 | `secrets` | nothing the plugin keeps contains a fake `.env` value or pasted credential | 2 |
 
 ## What the scenarios expect from the plugin
