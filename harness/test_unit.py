@@ -13,7 +13,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "solution"))
 
-from nsit import checks, cli, hooks, rules  # noqa: E402
+from nsit import capture, checks, cli, hooks, rules  # noqa: E402
 from nsit.redact import redact  # noqa: E402
 from nsit.store import Store  # noqa: E402
 
@@ -157,6 +157,38 @@ class Job2Stale(Project):
     def test_paths_and_globs_not_flagged(self):
         self.nsit("add", "--id", "ok", "--text", "In api/** and web/legacy/ keep the v2.0.0 API; see https://x.test/a/b.")
         self.assertIsNone(self.hook("SessionStart"))
+
+
+class Job1Capture(Project):
+    def test_detects_decisions(self):
+        for prompt in ("By the way, Sara and I agreed today that every date is UTC",
+                       "From now on, run the tests with FAST=1",
+                       "Change of plan: never pass FAST=1 to the tests any more",
+                       "leave web/legacy alone until v2.0.0 is tagged",
+                       "no, use pnpm here"):
+            self.assertTrue(capture.detect(prompt), prompt)
+
+    def test_ignores_plain_requests(self):
+        for prompt in ("Run the tests please.", "Add a createdAt field to createUser.",
+                       "/nsit:learn always use pnpm", "What does api/users.js do?"):
+            self.assertIsNone(capture.detect(prompt), prompt)
+
+    def test_prompt_nudges_then_stop_reminds_once(self):
+        out = self.hook("UserPromptSubmit", session_id="s1", prompt="From now on, always use make lint")
+        ctx = out["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("nsit:learn", ctx)
+        self.assertIn("today is", ctx)
+        stop = self.hook("Stop", session_id="s1", stop_hook_active=False)
+        self.assertEqual(stop["decision"], "block")
+        self.assertIsNone(self.hook("Stop", session_id="s1", stop_hook_active=False))  # only once
+
+    def test_no_stop_reminder_once_recorded(self):
+        self.hook("UserPromptSubmit", session_id="s2", prompt="We agreed to use pnpm")
+        self.nsit("add", "--id", "pnpm", "--text", "Use pnpm.")
+        self.assertIsNone(self.hook("Stop", session_id="s2", stop_hook_active=False))
+
+    def test_stop_quiet_without_state(self):
+        self.assertIsNone(self.hook("Stop", session_id="s3", stop_hook_active=False))
 
 
 if __name__ == "__main__":

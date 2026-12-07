@@ -4,7 +4,7 @@ Output formats are in notes/hooks-api.md. A hook must never break the session, s
 """
 import os
 
-from . import checks, maintain, rules
+from . import capture, checks, maintain, rules
 from .store import Store
 
 ESCALATE_AT = 2  # a remind rule broken this many times becomes a block rule
@@ -38,8 +38,18 @@ def session_start(data):
 
 
 def user_prompt_submit(data):
+    project = project_dir(data)
     # Conditions can be met mid-session (a tag pushed, a date passed), so expiry runs on every prompt.
-    return context("UserPromptSubmit", "\n".join(maintain.run(project_dir(data), repeat_flags=False)))
+    notes = maintain.run(project, repeat_flags=False)
+    phrase = capture.detect(data.get("prompt", ""))
+    if phrase:
+        store = Store(project)
+        try:
+            store.add_pending(data.get("session_id"), phrase)
+        finally:
+            store.close()
+        notes.append(capture.nudge(project, phrase, rules.load_all(project)))
+    return context("UserPromptSubmit", "\n".join(notes))
 
 
 def pre_tool_use(data):
@@ -103,7 +113,24 @@ def post_tool_use_failure(data):
 
 
 def stop(data):
-    return None
+    """Before Claude finishes: a decision spotted this turn and not recorded gets one reminder."""
+    if data.get("stop_hook_active"):
+        return None
+    project = project_dir(data)
+    if not os.path.exists(os.path.join(project, ".claude", "nsit", "state.db")):
+        return None
+    store = Store(project)
+    try:
+        open_ = store.unrecorded(data.get("session_id"))
+        if not open_:
+            return None
+        store.mark_nudged([p["id"] for p in open_])
+    finally:
+        store.close()
+    return {"decision": "block", "reason": (
+        'Not recorded yet: the person\'s message ("%s") looked like a lasting decision or correction, and no '
+        "nsit rule was added or updated since. If it is one, record it now with the nsit:learn skill and say so "
+        "in one line; if it was a one-off request, finish as you were." % open_[0]["phrase"])}
 
 
 HANDLERS = {

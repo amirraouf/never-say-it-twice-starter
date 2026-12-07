@@ -1,5 +1,6 @@
 ---
-description: List the project's active rules with who, when and why, enforce level, violations and expiry.
+description: List the project's nsit rules with who, when and why, scope, enforce level, times broken and end condition.
 ---
 
-Not implemented yet. Phase 1 fills this in with `nsit list`.
+Run `python3 "${CLAUDE_PLUGIN_ROOT}/bin/nsit" list` and show the result to the person as it is. Then say
+in one line how many rules there are and which, if any, are blocking. If there are none, say so.

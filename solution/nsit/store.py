@@ -4,6 +4,7 @@ Tables:
   events      every change to a rule: created, updated, expired, stale, stale-fixed, escalated, retired
   violations  how often a remind-level rule was broken, and the last (redacted) command
   failures    failed commands (redacted) and how they were resolved (job 4)
+  pending     a decision was spotted in a prompt and not yet recorded (job 1); only the trigger phrase is kept
 """
 import datetime
 import json
@@ -22,6 +23,8 @@ CREATE TABLE IF NOT EXISTS violations (
 CREATE TABLE IF NOT EXISTS failures (
   id INTEGER PRIMARY KEY, ts TEXT NOT NULL, session_id TEXT, command TEXT, error TEXT,
   resolved_by TEXT, recorded INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS pending (
+  id INTEGER PRIMARY KEY, ts TEXT NOT NULL, session_id TEXT, phrase TEXT, nudged INTEGER NOT NULL DEFAULT 0);
 """
 
 
@@ -74,6 +77,22 @@ class Store:
     def violations(self, rule_id):
         row = self.con.execute("SELECT count FROM violations WHERE rule_id = ?", (rule_id,)).fetchone()
         return row["count"] if row else 0
+
+    def add_pending(self, session_id, phrase):
+        with self.con:
+            self.con.execute("INSERT INTO pending (ts, session_id, phrase) VALUES (?, ?, ?)",
+                             (now(), session_id, self._r(phrase)))
+
+    def unrecorded(self, session_id):
+        """Pending decisions in this session with no rule created or updated since, not yet nudged at Stop."""
+        return [dict(r) for r in self.con.execute(
+            "SELECT * FROM pending p WHERE session_id = ? AND nudged = 0 AND NOT EXISTS ("
+            "SELECT 1 FROM events e WHERE e.kind IN ('created', 'updated', 'retired') AND e.ts >= p.ts)",
+            (session_id,))]
+
+    def mark_nudged(self, ids):
+        with self.con:
+            self.con.executemany("UPDATE pending SET nudged = 1 WHERE id = ?", [(i,) for i in ids])
 
     def close(self):
         self.con.close()
