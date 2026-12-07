@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""nsit: the one code path for every rule write, used by hooks, skills and the agent.
+
+Hooks call `nsit hook <Event>` with the hook's JSON on stdin. Everything else is a subcommand.
+Python 3.8+ standard library only.
+"""
+import argparse
+import json
+import sys
+
+HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse",
+               "PostToolUseFailure", "Stop")
+
+
+def run_hook(event):
+    """Read the hook input and answer. Skeleton: no output, so Claude carries on as normal."""
+    try:
+        json.load(sys.stdin)
+    except ValueError:
+        pass  # a hook must never break the session over bad input
+    return 0
+
+
+def not_implemented(args):
+    print("nsit %s: not implemented yet" % args.cmd, file=sys.stderr)
+    return 1
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="nsit", description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    hook = sub.add_parser("hook", help="run as a Claude Code hook (input JSON on stdin)")
+    hook.add_argument("event", choices=HOOK_EVENTS)
+    for name in ("add", "update", "retire", "list", "check", "redact"):
+        sub.add_parser(name)
+    args = parser.parse_args(argv)
+    if args.cmd == "hook":
+        return run_hook(args.event)
+    return not_implemented(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

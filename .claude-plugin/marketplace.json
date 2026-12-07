@@ -1,11 +1,14 @@
 {
   "name": "never-say-it-twice",
-  "owner": { "name": "Your name" },
+  "description": "Never say it twice: a Claude Code plugin that gives Claude a project memory.",
+  "owner": {
+    "name": "Amir Raouf"
+  },
   "plugins": [
     {
-      "name": "never-say-it-twice",
+      "name": "nsit",
       "source": "./solution",
-      "description": "My entry for the Never say it twice challenge."
+      "description": "Never say it twice: learns project rules while you work, retires them when they stop applying, and blocks rules that keep getting broken."
     }
   ]
 }
