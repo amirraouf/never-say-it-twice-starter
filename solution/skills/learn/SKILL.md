@@ -13,9 +13,15 @@ python3 "${CLAUDE_PLUGIN_ROOT}/bin/nsit" <command> ...
 Steps:
 
 1. **Look first.** Run `nsit list`. If a rule already covers the same topic, change it with
-   `nsit update --id <id> ... --reason "<what changed>"` rather than adding a second one, so the files never
-   hold two versions of a rule. If the person reversed a rule, update it to the new version; if they
-   dropped it, run `nsit retire --id <id> --reason "..."`.
+   `nsit update --id <id> --text ... --why ... --said ... --reason "<what changed>"` rather than adding a
+   second one, so the files never hold two versions of a rule. A changed rule gets the new reason and words;
+   the old ones stay in the history. If the person reversed a rule, update it to the new version; if they
+   dropped it, run `nsit retire --id <id> --reason "..."`. `nsit add` refuses a rule on a topic that already
+   has one, unless you pass `--distinct` because it really is separate.
+   The topic may also be in a hand-written file: `CLAUDE.md`, `CLAUDE.local.md` or another
+   `.claude/rules/*.md`. `nsit` prints such lines after a write. The nsit rule now holds the topic, with who,
+   when and why, so **delete** each such line that is an older version or says the same thing. Don't rewrite
+   it, or the rule would exist twice. Keep `CLAUDE.md` short: one line per fact, no repeats.
 2. **Write the rule** as one short line saying what to do (`--text`). Name the exact command, path or value,
    and leave out the why: it goes in its own field. Never put a secret, token, password or `.env` value in
    any field. Describe it instead ("the staging token from .env").

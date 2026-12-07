@@ -1,12 +1,13 @@
 """The nsit command line. Hooks, skills and the agent all write rules through here, so redaction can't be skipped."""
 import argparse
+import datetime
 import json
 import os
 import re
 import sys
 import traceback
 
-from . import checks, hooks, maintain, rules
+from . import checks, hooks, maintain, rules, topics
 from .redact import redact
 from .store import Store
 
@@ -67,6 +68,12 @@ def cmd_add(args):
         sys.exit("nsit add: id must be lowercase letters, digits and dashes")
     if rules.find(args.project, rule_id):
         sys.exit("nsit add: rule %s exists; change it with `nsit update --id %s`" % (rule_id, rule_id))
+    near = topics.same_topic(args.project, args.text)
+    if near and not args.distinct:
+        r = near[0]
+        sys.exit('nsit add: rule %s is already about this: "%s". Replace it with `nsit update --id %s --text ... '
+                 '--why ... --said ...` so only one version exists, or pass --distinct if it is a separate rule.'
+                 % (r.id, r.text, r.id))
     fields = {k: redact(getattr(args, k) or "", args.project) for k in RULE_ARGS}
     rule = rules.Rule(paths=args.paths, id=rule_id, **fields)
     path = rules.save(args.project, rule)
@@ -74,6 +81,18 @@ def cmd_add(args):
     store.event(rule_id, "created", rule.said or rule.text, dict(rule.fields, text=rule.text, paths=rule.paths))
     store.close()
     print("added %s -> %s" % (rule_id, os.path.relpath(path, args.project)))
+    print_related(args.project, rule.text)
+
+
+def print_related(project, text):
+    """Point at hand-written instruction lines on the same topic, so the old version doesn't stay beside it."""
+    related = topics.related_lines(project, text)
+    if related:
+        print("These hand-written instruction lines are on the same topic. The nsit rule now holds it, so "
+              "delete each line below that is an older version or says the same thing (don't rewrite it, or "
+              "the rule exists twice):")
+        for rel, n, line in related:
+            print("  %s:%d: %s" % (rel, n, line[:160]))
 
 
 def cmd_update(args):
@@ -81,6 +100,13 @@ def cmd_update(args):
     rule = rules.find(args.project, args.id)
     if not rule:
         sys.exit("nsit update: no rule %s" % args.id)
+    if args.text is not None and args.text != rule.text:
+        # A new version of the rule needs its own reason and words; the old ones stay in the history only.
+        if args.why is None or args.said is None:
+            sys.exit("nsit update: a changed --text needs --why and --said for the new version, so the file "
+                     "doesn't pair the new rule with the old reason")
+        if args.when is None:
+            args.when = datetime.date.today().isoformat()
     before = rule.render()
     for k in RULE_ARGS:
         value = getattr(args, k)
@@ -97,6 +123,7 @@ def cmd_update(args):
     store.event(rule.id, "updated", args.reason or "updated", {"before": before, "after": rule.render()})
     store.close()
     print("updated %s" % rule.id)
+    print_related(args.project, rule.text)
 
 
 def cmd_retire(args):
@@ -181,6 +208,7 @@ def main(argv=None):
 
     p = sub.add_parser("add", help="add a rule")
     add_rule_args(p, required=False)
+    p.add_argument("--distinct", action="store_true", help="add even though a rule on a similar topic exists")
     p.set_defaults(func=cmd_add)
 
     p = sub.add_parser("update", help="change a rule in place (replaces, never appends)")

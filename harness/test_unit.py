@@ -13,7 +13,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "solution"))
 
-from nsit import capture, checks, cli, failures, hooks, rules  # noqa: E402
+from nsit import capture, checks, cli, failures, hooks, rules, topics  # noqa: E402
 from nsit.redact import redact  # noqa: E402
 from nsit.store import Store  # noqa: E402
 
@@ -291,6 +291,59 @@ class OwnCommands(Project):
 
     def test_home_folder_redacted(self):
         self.assertEqual(redact(os.path.expanduser("~") + "/work/app"), "~/work/app")
+
+
+class Job5Clean(Project):
+    OLD = "Run tests with `DB_MODE=memory make test FAST=1`, not the full suite"
+    NEW = "Run tests with 'DB_MODE=memory make test' (full suite), never pass FAST=1"
+
+    def test_similar_topics(self):
+        self.assertGreater(topics.similar(self.OLD, self.NEW), 0)
+        self.assertEqual(topics.similar("Use pnpm, never npm.", "Lint with `make lint`."), 0)
+        self.assertEqual(topics.similar("Run tests with DB_MODE=memory make test",
+                                        "Lint with `make lint`, never ./scripts/lint.sh directly."), 0)
+        self.assertEqual(topics.similar("All API dates are UTC ISO-8601 strings", "Leave web/legacy/ alone."), 0)
+
+    def test_add_refuses_second_rule_on_a_topic(self):
+        self.nsit("add", "--id", "fast", "--text", self.OLD)
+        with self.assertRaises(SystemExit):
+            self.nsit("add", "--id", "full", "--text", self.NEW)
+        self.nsit("add", "--id", "full", "--text", self.NEW, "--distinct")
+        self.assertIsNotNone(rules.find(self.dir, "full"))
+
+    def test_update_needs_new_why_and_said(self):
+        self.nsit("add", "--id", "fast", "--text", self.OLD, "--why", "suite is slow", "--said", "pass FAST=1")
+        with self.assertRaises(SystemExit):
+            self.nsit("update", "--id", "fast", "--text", self.NEW)
+        self.nsit("update", "--id", "fast", "--text", self.NEW, "--why", "FAST=1 skipped integration tests",
+                  "--said", "never pass FAST=1")
+        text = read(rules.find(self.dir, "fast").path)
+        self.assertNotIn("suite is slow", text)
+        self.assertNotIn("not the full suite", text)
+        self.assertEqual(len(os.listdir(rules.rules_dir(self.dir))), 1)
+
+    def test_quoted_semicolon_is_not_a_command_break(self):
+        self.assertEqual(len(checks.invocations('nsit update --said "a; b" --x \'c|d\'')), 1)
+        r = rules.Rule(id="t", match_tool="Bash", match_pattern=r"FAST=1.*make test")
+        cmd = 'python3 "/x/bin/nsit" update --said "never pass FAST=1; always DB_MODE=memory make test"'
+        self.assertFalse(checks.matches(r, "Bash", cmd))
+
+    def test_hygiene_reports_duplicates_and_overlap_once(self):
+        with open(os.path.join(self.dir, "CLAUDE.md"), "a") as f:
+            f.write("Run the tests with `FAST=1 DB_MODE=memory make test` to keep them quick.\n"
+                    "Run the tests with `FAST=1 DB_MODE=memory make test` to keep them quick.\n")
+        self.nsit("add", "--id", "full", "--text", self.NEW, "--distinct")
+        ctx = self.hook("SessionStart")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("repeats", ctx)
+        self.assertIn("same topic as nsit rule full", ctx)
+        self.assertIsNone(self.hook("SessionStart"))  # reported once
+
+    def test_capture_points_at_claude_md_line(self):
+        with open(os.path.join(self.dir, "CLAUDE.md"), "a") as f:
+            f.write("Run the tests with `FAST=1 DB_MODE=memory make test` to keep them quick.\n")
+        out = self.hook("UserPromptSubmit", session_id="s", prompt="Change of plan: never pass FAST=1 to make "
+                        "test any more, always DB_MODE=memory make test with the full suite")
+        self.assertIn("CLAUDE.md:", out["hookSpecificOutput"]["additionalContext"])
 
 
 if __name__ == "__main__":

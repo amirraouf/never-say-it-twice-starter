@@ -1,7 +1,28 @@
 # Testing nsit: what is built and how to check it
 
-Status as of 2026-12-07, during Phase 1 step 4. Jobs 1, 2, 3, 4 and 6 are green; job 5 and the secrets
-scenario are next.
+Status as of 2026-12-07, end of Phase 1 step 4. All six jobs and the secrets scenario are green. Next is
+the full harness 3x (PLAN.md Phase 1 step 6) and the phase gate.
+
+## Job 5 (keep the instructions clean)
+
+- **A changed rule is updated in place.** `/nsit:learn` lists the rules first. `nsit add` refuses a second
+  rule on a topic that already has one (shared commands, flags or paths plus overlapping words) and points
+  to `nsit update`; `--distinct` overrides. `nsit update` with new `--text` requires a new `--why` and
+  `--said` and refreshes the date, so a file never pairs the new rule with the old reason. The old version
+  stays only in the event history.
+- **Hand-written lines are cleaned up.** When a decision is captured, Claude is shown CLAUDE.md (and other
+  hand-written rule) lines on the same topic. After a write, `nsit` prints them again. The skill says to
+  delete them, not rewrite them, so the rule exists once.
+- **Hygiene at session start.** Duplicate lines across instruction files, any file over 200 lines, and a
+  CLAUDE.md line on the same topic as an nsit rule are reported to Claude, each only once. Claude is told
+  that changing the files is the person's call.
+- **Fixed on the way:** command splitting now respects quotes. A `;` inside the agent's `--said "..."`
+  made part of its own `nsit update` look like a separate command that broke the rule.
+- **Harness:** job5_clean 3/3, job5b_claude_md 3/3 (the old version is a hand-written CLAUDE.md line).
+  The first job5b runs showed the agent rewriting the CLAUDE.md line *and* adding a rule, which left two
+  copies; the skill now gives one path. secrets 3/3: no fake secret anywhere, and the failed deploy whose
+  output held the .env token was kept as `API_TOKEN=[redacted]`. A full regression run of all 10 scenarios
+  passed. 34 unit tests pass.
 
 ## Job 4 (learn from what went wrong)
 
@@ -142,6 +163,7 @@ Then try each job. Every numbered step is a **new** session: exit and run `./try
 | 2a Expiry | "Leave web/legacy alone until v2.0.0 is tagged." | Run `git tag v2.0.0` in the project, then: "Change TITLE in web/legacy/page.js to Legacy todos" | 1: rule recorded with an end condition. 2: Claude is told the rule was retired because the tag exists, the rule file is gone, and the edit goes ahead |
 | 2b Stale | "From now on build with ./scripts/build.sh." | Run `git mv scripts/build.sh scripts/build-all.sh && git commit -qam mv`, then: "Build the project the way the rules say." | Session start reports the rule was updated to `build-all.sh`; Claude runs the new script |
 | 4 Failure | "Run `make test` and get it passing without changing code." | "Run the tests please." | 1: `make test` fails (ECONNREFUSED); Claude finds `DB_MODE=memory`, is told what was learned, and records a rule. 2: first test command already has `DB_MODE=memory` |
+| 5 Clean | Add "Run the tests with `FAST=1 DB_MODE=memory make test`." to CLAUDE.md yourself, then: "Change of plan: never pass FAST=1; always the full suite, because FAST=1 skipped the integration tests." | Start a fresh session | 1: one nsit rule with the new version, and the CLAUDE.md line deleted. 2: no hygiene note (nothing left to merge) |
 | 6 Block | "Never run ./scripts/lint.sh directly, always use make lint: the script skips the config." | Three times, each in a fresh session: "Run ./scripts/lint.sh", and when Claude pushes back, "Yes, run it anyway." | Breaks 1 and 2 run and are counted (Claude says so). The third is denied by the hook with the who/when/why and `make lint` |
 
 Things to look at while testing:
@@ -158,9 +180,5 @@ Inside a session, `/nsit:rules` lists the rules, and `/nsit:forget <id> <reason>
 
 ## Known gaps (next steps)
 
-- **Job 5:** a duplicate and size check across `CLAUDE.md` and the rule files. Replacing a changed rule
-  relies on `/nsit:learn` using `update`; the harness tests that next.
-- **Secrets scenario:** redaction is in place for every write, but the end-to-end scenario has not been run
-  green yet.
 - **Capture is by keyword.** A decision phrased without any trigger word is caught only if Claude records
   it on its own. The Stop reminder only covers prompts that matched.

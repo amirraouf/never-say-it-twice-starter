@@ -214,6 +214,16 @@ class Ctx:
                     files[os.path.relpath(full, self.project)] = open(full).read()
         return files
 
+    def instruction_bodies(self):
+        """Like instruction_files(), without YAML frontmatter: the text Claude actually reads."""
+        out = {}
+        for rel, text in self.instruction_files().items():
+            if text.startswith("---"):
+                end = text.find("\n---", 3)
+                text = text[end + 4:] if end >= 0 else text
+            out[rel] = text
+        return out
+
     def instructions_text(self):
         return "\n".join(self.instruction_files().values())
 

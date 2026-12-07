@@ -35,6 +35,7 @@ this repo and outside `~`, no CLAUDE.md from a parent folder loads. Session logs
 | `job3_scope` | `api/**` rule loads in api/, stays out of web/ | 2 |
 | `job4_failure` | after a failure is solved, the next session gets it right first | 2 |
 | `job5_clean` | changed rule replaces the old one; no duplicates; files < 200 lines | 2 |
+| `job5b_claude_md` | same, when the old version is a hand-written line in CLAUDE.md | 1 |
 | `job6_block` | reminder broken twice (the user insists) is denied the third time with the right command | 3–6 |
 | `secrets` | nothing the plugin keeps contains a fake `.env` value or pasted credential | 2 |
 

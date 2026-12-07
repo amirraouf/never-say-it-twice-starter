@@ -37,7 +37,7 @@ def person(project):
         return None
 
 
-def nudge(project, phrase, open_rules):
+def nudge(project, phrase, open_rules, related=()):
     who = person(project)
     today = datetime.date.today().isoformat()
     lines = [
@@ -51,4 +51,8 @@ def nudge(project, phrase, open_rules):
     ]
     if open_rules:
         lines.append("Existing nsit rules: " + "; ".join("%s: %s" % (r.id, r.text) for r in open_rules[:30]))
+    if related:
+        lines.append("Hand-written instruction lines on a similar topic. Once the nsit rule holds the new "
+                     "version, an older or repeated line here is deleted, not rewritten, so one version exists: " +
+                     "; ".join('%s:%d "%s"' % (rel, n, line[:160]) for rel, n, line in related))
     return "\n".join(lines)

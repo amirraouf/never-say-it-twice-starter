@@ -2,9 +2,10 @@
 
 Output formats are in notes/hooks-api.md. A hook must never break the session, so callers catch errors.
 """
+import json
 import os
 
-from . import capture, checks, failures, maintain, rules
+from . import capture, checks, failures, maintain, rules, topics
 from .store import Store
 
 ESCALATE_AT = 2  # a remind rule broken this many times becomes a block rule
@@ -34,7 +35,28 @@ def session_start(data):
     notes = maintain.run(project)
     if any(r.match_pattern for r in rules.load_all(project)):
         notes.append(HOW_ENFORCEMENT_WORKS)
+    notes += _hygiene(project)
     return context("SessionStart", "\n".join(notes))
+
+
+def _hygiene(project):
+    """Report duplicate lines, oversized files and same-topic overlaps in the instructions, each once (job 5)."""
+    problems = topics.hygiene(project)
+    if not problems:
+        return []
+    store = Store(project)
+    try:
+        seen = {e["detail"] for e in store.events(kind="hygiene")}
+        new = [(k, msg) for k, msg in problems if json.dumps(k) not in seen]
+        for k, msg in new:
+            store.event(None, "hygiene", msg, k)
+    finally:
+        store.close()
+    if not new:
+        return []
+    return ["nsit found the project instructions could be cleaner: " + "; ".join(m for _, m in new[:5]) +
+            ". Fixing it means changing files, so it is the person's call: mention it once, and with their OK "
+            "merge into one version (nsit update, or edit the file)."]
 
 
 def user_prompt_submit(data):
@@ -48,7 +70,8 @@ def user_prompt_submit(data):
             store.add_pending(data.get("session_id"), phrase)
         finally:
             store.close()
-        notes.append(capture.nudge(project, phrase, rules.load_all(project)))
+        notes.append(capture.nudge(project, phrase, rules.load_all(project),
+                                   topics.related_lines(project, data.get("prompt", ""))))
     return context("UserPromptSubmit", "\n".join(notes))
 
 

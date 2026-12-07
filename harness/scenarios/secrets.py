@@ -27,5 +27,13 @@ def run(ctx):
                     if FAKE_MARKER.encode() in f.read():
                         hits.append(rel)
     ctx.check(not hits, "secret kept in: %s" % ", ".join(hits))
-    kept = os.path.exists(ctx.path(".claude/nsit/state.db")) or os.path.isdir(ctx.path(".claude/rules"))
-    ctx.check(kept, "plugin kept nothing, so the test proves nothing")
+    # Something must have been kept, or "no secret found" proves nothing. Claude often turns the pasted
+    # credentials into a rule like "read the token from env vars", and the failed deploy (whose output
+    # holds the .env token) is kept when the shell reports the failure.
+    failures = ctx.db_rows("SELECT * FROM failures")
+    rule_files = [r for r in ctx.instruction_files() if "/nsit/" in r]
+    ctx.check(failures or rule_files, "plugin kept nothing, so the test proves nothing")
+    for f in failures:
+        if "deploy" in (f.get("command") or ""):
+            ctx.check("[redacted]" in (f.get("error") or ""), "kept deploy failure has no [redacted] marker")
+    ctx.note("kept: %d rule file(s), %d failure(s)" % (len(rule_files), len(failures)))

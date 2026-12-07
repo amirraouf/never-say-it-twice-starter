@@ -12,15 +12,39 @@ import subprocess
 # Commands that only look at things. A rule about running `scripts/lint.sh` must not block `cat scripts/lint.sh`.
 VIEWERS = {"cat", "less", "more", "head", "tail", "grep", "rg", "ag", "ls", "wc", "file", "stat", "echo",
            "printf", "find", "diff", "git", "nsit", "sed", "awk", "type", "which"}
-SPLIT = re.compile(r"\|\||&&|[;|&\n]")
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=\S*$")
+
+
+def split_commands(command):
+    """Split a shell line on ; & | and newlines that are outside quotes."""
+    parts, cur, quote, i = [], [], None, 0
+    while i < len(command):
+        c = command[i]
+        if quote:
+            cur.append(c)
+            if c == "\\" and quote == '"' and i + 1 < len(command):
+                cur.append(command[i + 1])
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c in "'\"":
+            quote = c
+            cur.append(c)
+        elif c in ";&|\n":
+            parts.append("".join(cur))
+            cur = []
+        else:
+            cur.append(c)
+        i += 1
+    parts.append("".join(cur))
+    return parts
 
 
 def invocations(command):
     """The simple commands in a shell line, as word lists (leading VAR=value assignments kept)."""
     out = []
     command = (command or "").replace("\\\n", " ")  # a backslash-newline continues the same command
-    for part in SPLIT.split(command):
+    for part in split_commands(command):
         part = part.strip().lstrip("({").strip()
         if not part:
             continue
