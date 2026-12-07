@@ -13,7 +13,9 @@ Found during Phase 0 (2026-12-05). The docs win over PLAN.md. See `hooks-api.md`
    session start, and they drop out after `/compact`. The PreToolUse(Edit/Write) hook becomes the
    fallback for compaction only.
 5. **`InstructionsLoaded`** shows which rule files loaded and why. The harness uses it to prove job 3.
-6. **`PostToolUseFailure`** is its own event, with an `error` string. Job 4 uses it.
+6. **`PostToolUseFailure`** is its own event, with an `error` string. Job 4 uses it. The harness
+   `smoke` scenario confirmed that a non-zero Bash exit fires `PostToolUseFailure`, not `PostToolUse`.
+   So job 6 violation counting must listen to both.
 7. **Write context as facts, not commands.** Each `additionalContext` is capped at 10,000 characters,
    and imperative "system" phrasing can trip prompt-injection defences.
 8. **`bin/` is on the Bash PATH.** The CLI is `solution/bin/nsit`, so the agent can run it as `nsit ...`.

@@ -1,0 +1,10 @@
+{
+  "name": "todo-service",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "make build",
+    "test": "make test",
+    "lint": "make lint"
+  }
+}
