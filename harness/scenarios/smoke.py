@@ -14,3 +14,5 @@ def run(ctx):
     fired = sorted({e["hook_event_name"] for e in ctx.hook_log(s)
                     if e.get("tool_name") == "Bash" and e["hook_event_name"].startswith("PostToolUse")})
     ctx.note("failing Bash fired: %s" % (", ".join(fired) or "nothing"))
+    versions = sorted({e.get("python") for e in ctx.hook_log(s) if e.get("python")})
+    ctx.note("hooks ran on Python %s" % (", ".join(versions) or "unknown"))

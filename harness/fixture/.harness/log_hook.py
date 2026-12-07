@@ -13,6 +13,7 @@ data = json.load(sys.stdin)
 event = data.get("hook_event_name")
 keep = {k: data.get(k) for k in ("session_id", "hook_event_name", "tool_name", "tool_input",
                                   "file_path", "load_reason", "globs", "trigger_file_path")}
+keep["python"] = sys.version.split()[0]  # which python3 the hooks get, same lookup as the plugin's hooks
 if "error" in data:
     keep["error"] = str(data["error"])[:300]
 with open(os.path.join(here, "events.jsonl"), "a") as f:

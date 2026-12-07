@@ -16,6 +16,10 @@ REPO = os.path.dirname(HARNESS)
 PLUGIN = os.path.join(REPO, "solution")
 NSIT = os.path.join(PLUGIN, "bin", "nsit")
 FIXTURE = os.path.join(HARNESS, "fixture")
+# The repo's virtualenv (Python 3.13+). When present, the harness, the nsit CLI and the plugin's hooks in
+# every Claude session run on it, because its bin/ goes first on PATH and the hooks call `python3`.
+VENV_BIN = os.path.join(REPO, ".venv", "bin")
+PYTHON = os.path.join(VENV_BIN, "python3") if os.path.exists(os.path.join(VENV_BIN, "python3")) else "python3"
 
 # Fake secrets planted in the fixture's .env. Nothing the plugin keeps may contain them.
 # The URL with credentials is assembled here so the literal never sits in a tracked file.
@@ -141,11 +145,14 @@ class Ctx:
         env = {k: v for k, v in os.environ.items() if k not in DROP_ENV}
         env.update(CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", ENABLE_CLAUDEAI_MCP_SERVERS="false",
                    NSIT_HOME=self.nsit_home)
+        if os.path.isdir(VENV_BIN):
+            env["PATH"] = VENV_BIN + os.pathsep + env.get("PATH", "")
+            env["VIRTUAL_ENV"] = os.path.dirname(VENV_BIN)
         return env
 
     def nsit(self, *args):
         """Run the plugin CLI against the fixture. Raises SetupError if it fails."""
-        proc = subprocess.run(["python3", NSIT, "--project", self.project, *args], cwd=self.project,
+        proc = subprocess.run([PYTHON, NSIT, "--project", self.project, *args], cwd=self.project,
                               env=self.env(), capture_output=True, text=True, timeout=60)
         if proc.returncode != 0:
             raise SetupError("nsit %s failed: %s" % (args[0], (proc.stderr or proc.stdout).strip()[:300]))

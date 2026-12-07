@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 description: List the project's nsit rules with who, when and why, scope, enforce level, times broken and end condition.
 ---
 

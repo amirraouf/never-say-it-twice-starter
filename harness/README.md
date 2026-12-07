@@ -12,7 +12,10 @@ harness/run.sh --jobs 2 --model sonnet -v
 
 For the plugin's deterministic core (rule files, matching, escalation, expiry, stale checks, redaction)
 there are fast offline tests that call the hook handlers directly. They take under a second and use no Claude:
-`python3 -m unittest harness/test_unit.py`.
+`.venv/bin/python3 -m unittest harness/test_unit.py`.
+
+`run.sh` uses the repo's `.venv` (Python 3.13+, see notes/testing.md) when it exists, and puts it first on
+PATH for every Claude session, so the plugin's hooks run on the same interpreter.
 
 Each run builds a fresh copy of `fixture/`, a small todo service, in the system temp folder. The copy
 gets its own git repo, a `.env` of fake secrets and its own `NSIT_HOME`. Because the folder is outside

@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 description: Retire a project rule by id, keeping the reason in the rule history.
 argument-hint: <rule-id> [reason]
 ---

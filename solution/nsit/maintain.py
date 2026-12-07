@@ -21,8 +21,11 @@ def run(project, store=None, repeat_flags=True):
             if reason:
                 rules.delete(rule)
                 store.event(rule.id, "expired", reason, {"text": rule.text, "said": rule.said})
-                notes.append('nsit retired rule %s ("%s"): %s, so it no longer applies.'
-                             % (rule.id, rule.text, reason))
+                # Claude Code may have loaded the rule file at session start before this hook deleted it,
+                # so say plainly that any copy of it in context is out of date.
+                notes.append('nsit retired rule %s ("%s"): %s, so it no longer applies. Its text may still '
+                             "appear in the project instructions loaded for this session; that copy is out of "
+                             "date and the work it held back can go ahead." % (rule.id, rule.text, reason))
                 continue
             notes += _stale(project, store, rule, repeat_flags)
     finally:

@@ -60,10 +60,27 @@ scenario are next.
 
 ## How to test
 
+### 0. Python
+
+Development and testing use the repo's virtualenv, which runs Python 3.15. It is git-ignored, so rebuild it
+on a new machine with any Python 3.13 or newer:
+
+```bash
+/opt/homebrew/bin/python3.15 -m venv .venv      # once
+source .venv/bin/activate                         # optional, for your shell
+```
+
+Nothing is installed in it: the plugin uses the standard library only. `harness/run.sh` uses `.venv` by
+itself, and puts `.venv/bin` first on PATH for the Claude sessions it starts. So the plugin's hooks, which
+call `python3`, run on 3.15 too (the smoke scenario prints the version they got). The plugin itself still
+targets **Python 3.8+**, because the judges' machine runs its hooks with whatever `python3` they have. So
+keep new code free of 3.9+ only features, and run the unit tests on an old Python before hand-in:
+`/opt/homebrew/bin/python3.9 -m unittest harness/test_unit.py`.
+
 ### 1. Offline unit tests (under a second, no Claude usage)
 
 ```bash
-python3 -m unittest harness/test_unit.py
+.venv/bin/python3 -m unittest harness/test_unit.py
 ```
 
 These test rule files, command matching, escalation to block, expiry, stale fixes, capture and the Stop
@@ -85,7 +102,7 @@ names the temp project folder, so you can open it and look at what the plugin wr
 Build a throwaway copy of the test project, then start Claude on it with only the plugin loaded:
 
 ```bash
-python3 harness/demo_project.py          # prints e.g. /var/folders/.../nsit-demo-xxxx/project
+.venv/bin/python3 harness/demo_project.py   # prints e.g. /var/folders/.../nsit-demo-xxxx/project
 ./try-plugin <that path>
 ```
 
