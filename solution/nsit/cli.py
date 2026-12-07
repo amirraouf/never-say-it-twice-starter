@@ -6,7 +6,7 @@ import re
 import sys
 import traceback
 
-from . import hooks, maintain, rules
+from . import checks, hooks, maintain, rules
 from .redact import redact
 from .store import Store
 
@@ -50,6 +50,12 @@ def validate(args):
             re.compile(args.match_pattern)
         except re.error as e:
             sys.exit("nsit: --match-pattern is not a valid regex: %s" % e)
+        if args.replace and checks.matches(rules.Rule(match_tool=args.match_tool or "Bash",
+                                                      match_pattern=args.match_pattern),
+                                           args.match_tool or "Bash", args.replace):
+            sys.exit("nsit: --match-pattern also matches the right command (--replace %r), so following the "
+                     "rule would count as breaking it. Make the pattern exclude it, e.g. anchor it with ^...$ "
+                     "or use a negative lookahead like ^(?!.*DB_MODE=memory)." % args.replace)
 
 
 def cmd_add(args):

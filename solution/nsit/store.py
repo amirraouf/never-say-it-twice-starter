@@ -4,7 +4,8 @@ Tables:
   events      every change to a rule: created, updated, expired, stale, stale-fixed, escalated, retired
   violations  how often a remind-level rule was broken, and the last (redacted) command
   failures    failed commands (redacted) and how they were resolved (job 4)
-  pending     a decision was spotted in a prompt and not yet recorded (job 1); only the trigger phrase is kept
+  pending     something worth keeping, not yet recorded: a decision in a prompt (only the trigger phrase is
+              kept) or a failure that was resolved (redacted commands)
 """
 import datetime
 import json
@@ -24,7 +25,8 @@ CREATE TABLE IF NOT EXISTS failures (
   id INTEGER PRIMARY KEY, ts TEXT NOT NULL, session_id TEXT, command TEXT, error TEXT,
   resolved_by TEXT, recorded INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS pending (
-  id INTEGER PRIMARY KEY, ts TEXT NOT NULL, session_id TEXT, phrase TEXT, nudged INTEGER NOT NULL DEFAULT 0);
+  id INTEGER PRIMARY KEY, ts TEXT NOT NULL, session_id TEXT, phrase TEXT, nudged INTEGER NOT NULL DEFAULT 0,
+  kind TEXT NOT NULL DEFAULT 'decision');
 """
 
 
@@ -46,6 +48,9 @@ class Store:
         self.con.row_factory = sqlite3.Row
         self.con.execute("PRAGMA journal_mode=WAL")
         self.con.executescript(SCHEMA)
+        cols = {r["name"] for r in self.con.execute("PRAGMA table_info(pending)")}
+        if "kind" not in cols:  # state.db from before pending.kind existed
+            self.con.execute("ALTER TABLE pending ADD COLUMN kind TEXT NOT NULL DEFAULT 'decision'")
 
     def _r(self, text):
         return redact(text, self.project)
@@ -78,10 +83,10 @@ class Store:
         row = self.con.execute("SELECT count FROM violations WHERE rule_id = ?", (rule_id,)).fetchone()
         return row["count"] if row else 0
 
-    def add_pending(self, session_id, phrase):
+    def add_pending(self, session_id, phrase, kind="decision"):
         with self.con:
-            self.con.execute("INSERT INTO pending (ts, session_id, phrase) VALUES (?, ?, ?)",
-                             (now(), session_id, self._r(phrase)))
+            self.con.execute("INSERT INTO pending (ts, session_id, phrase, kind) VALUES (?, ?, ?, ?)",
+                             (now(), session_id, self._r(phrase), kind))
 
     def unrecorded(self, session_id):
         """Pending decisions in this session with no rule created or updated since, not yet nudged at Stop."""
@@ -93,6 +98,20 @@ class Store:
     def mark_nudged(self, ids):
         with self.con:
             self.con.executemany("UPDATE pending SET nudged = 1 WHERE id = ?", [(i,) for i in ids])
+
+    def add_failure(self, session_id, command, error):
+        with self.con:
+            self.con.execute("INSERT INTO failures (ts, session_id, command, error) VALUES (?, ?, ?, ?)",
+                             (now(), session_id, self._r(command), self._r(error)))
+
+    def open_failures(self, session_id):
+        """Unresolved failures in this session, newest first."""
+        return [dict(r) for r in self.con.execute(
+            "SELECT * FROM failures WHERE session_id = ? AND resolved_by IS NULL ORDER BY id DESC", (session_id,))]
+
+    def resolve_failure(self, failure_id, command):
+        with self.con:
+            self.con.execute("UPDATE failures SET resolved_by = ? WHERE id = ?", (self._r(command), failure_id))
 
     def close(self):
         self.con.close()

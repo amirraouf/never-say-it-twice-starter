@@ -25,9 +25,10 @@ Steps:
    - `--when`: today's date, YYYY-MM-DD.
    - `--why`: the reason they gave, in a few words, or "not stated".
    - `--said`: a short quote of their own words.
-4. **Scope.** If the rule is about one folder or one kind of file, add `--paths` with globs relative to the
-   project root (repeat for several, e.g. `--paths "api/**"`), so it loads only when that code is touched.
-   Leave it out when the rule applies everywhere.
+4. **Scope.** If the rule is about *editing code* in one folder or one kind of file, add `--paths` with
+   globs relative to the project root (repeat for several, e.g. `--paths "api/**"`), so it loads only when
+   that code is touched. Leave it out when the rule applies everywhere, and always leave it out for rules
+   about *running* a command (tests, builds, deploys): those must load whatever file is open.
 5. **End condition.** If they said it holds only for a while, add `--expires-kind` and `--expires-value`:
    - `tag v2.0.0`
    - `date 2026-12-31`
@@ -38,7 +39,10 @@ Steps:
    The plugin retires the rule by itself when the condition is met.
 6. **Commands.** If the rule forbids a shell command, add `--match-tool Bash`, a `--match-pattern` regex
    that matches the forbidden command (e.g. `'^npm\b'` or `'scripts/lint\.sh'`) and `--replace` with the
-   right command. The plugin then counts breaks and blocks the command after the second one.
+   right command. The plugin then counts breaks and blocks the command after the second one. The pattern
+   sees the whole command, including `VAR=value` prefixes. It must not match the right command: when the
+   right way is the same command with an env var or flag, exclude it, e.g. `'^(?!.*DB_MODE=memory).*make test'`.
+   `nsit` refuses a pattern that matches `--replace`. If no clean pattern exists, leave the pattern out.
 7. Run `nsit add --id <short-kebab-id> --text ... --who ... --when ... --why ... --said ...` plus any
    options from steps 4–6.
 8. Tell the person in one line what was kept and where (the file path `nsit` printed).

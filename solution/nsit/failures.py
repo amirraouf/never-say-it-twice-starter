@@ -1,0 +1,83 @@
+"""Learn from what went wrong (job 4): a failed command, then a working one for the same task.
+
+Deterministic: the plugin only notices that a failure was followed by a working variant and tells Claude,
+who words the rule with /nsit:learn. Only a redacted command and a one-line error summary are stored,
+never the raw output.
+"""
+import os
+import re
+
+from .checks import ASSIGN, invocations, runs_nsit
+
+ERROR_LINE = re.compile(r"\b(error|errors|fail|failed|failure|not found|no such|denied|refused|missing|cannot|can't|"
+                        r"invalid|unknown)\b", re.I)
+ERRNO = re.compile(r"\bE[A-Z]{3,}\b")  # ENOENT, ECONNREFUSED; case matters, or "Exit" would match
+EXIT_LINE = re.compile(r"^Exit code \d+$")  # Claude Code's own header on a failed Bash result
+LOCATION = re.compile(r"^\S+:\d+(:\d+)?$")  # a bare "file:line", as stack traces print
+MAX = 200
+
+
+def summary(error, project=None):
+    """One short line that says what went wrong: the first line naming an error, else the last line.
+
+    Paths inside the project become relative and other absolute paths are cut to their last part, so the
+    summary holds no personal folder names.
+    """
+    lines = [l.strip() for l in (error or "").splitlines() if l.strip()]
+    lines = [l for l in lines if not LOCATION.match(l) and not EXIT_LINE.match(l)
+             and not l.lower().startswith(("at ", "node:", "traceback", "^", "throw "))] or lines
+    if not lines:
+        return ""
+    pick = next((l for l in lines if ERROR_LINE.search(l) or ERRNO.search(l)), lines[-1])
+    if project:
+        pick = pick.replace(os.path.realpath(project) + "/", "").replace(project + "/", "")
+    pick = re.sub(r"(?<![\w.])/(?:[^/\s]+/)+([^/\s]+)", r"\1", pick)
+    return pick[:MAX]
+
+
+def words(command):
+    """The words of a command line without VAR=value assignments, flags or quotes."""
+    out = []
+    for inv in invocations(command):
+        out += [w for w in inv if not w.startswith("-") and not ASSIGN.match(w)]
+    return out
+
+
+def same_task(failed, worked):
+    """True if `worked` looks like another way to do what `failed` tried."""
+    if failed.strip() == worked.strip():
+        return False  # the same command passing on retry teaches nothing
+    a, b = words(failed), words(worked)
+    if not a or not b:
+        return False
+    if " ".join(a) in " ".join(b) or " ".join(b) in " ".join(a):
+        return True  # e.g. `make test` -> `DB_MODE=memory make test`
+    sa, sb = set(a), set(b)
+    return a[0] == b[0] and len(sa & sb) / len(sa | sb) >= 0.5
+
+
+def is_own(command):
+    return runs_nsit(command)
+
+
+def on_failure(store, session_id, command, error):
+    if is_own(command):
+        return None
+    store.add_failure(session_id, command, summary(error, store.project))
+    return None
+
+
+def on_success(store, session_id, command):
+    """If this command resolves an earlier failure in the session, return a note for Claude."""
+    if is_own(command):
+        return None
+    for f in store.open_failures(session_id):
+        if same_task(f["command"], command):
+            store.resolve_failure(f["id"], command)
+            store.add_pending(session_id, "`%s` failed; `%s` worked" % (f["command"], command), kind="failure")
+            return ("Learned the hard way this session: `%s` failed (%s), and `%s` worked. That is how this "
+                    "project really works, and the next session will hit the same failure unless it is kept: "
+                    "the nsit:learn skill records it as a project-wide rule (the working command in --text, the "
+                    "failure in --why), or updates the rule on that topic if one exists."
+                    % (f["command"], f["error"] or "no error text", command))
+    return None

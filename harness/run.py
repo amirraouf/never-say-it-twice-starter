@@ -55,7 +55,7 @@ def main():
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args()
 
-    names = args.scenarios or all_scenarios()
+    names = list(dict.fromkeys(args.scenarios)) or all_scenarios()  # a name given twice runs once
     unknown = set(names) - set(all_scenarios())
     if unknown:
         p.error("unknown scenario(s): %s (have: %s)" % (", ".join(sorted(unknown)), ", ".join(all_scenarios())))

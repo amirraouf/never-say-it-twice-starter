@@ -13,7 +13,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "solution"))
 
-from nsit import capture, checks, cli, hooks, rules  # noqa: E402
+from nsit import capture, checks, cli, failures, hooks, rules  # noqa: E402
 from nsit.redact import redact  # noqa: E402
 from nsit.store import Store  # noqa: E402
 
@@ -21,6 +21,23 @@ from nsit.store import Store  # noqa: E402
 def read(path):
     with open(path) as f:
         return f.read()
+
+
+def db(project, method, *args):
+    """Call one Store method and close the database again."""
+    store = Store(project)
+    try:
+        return getattr(store, method)(*args)
+    finally:
+        store.close()
+
+
+def rows(project, sql):
+    store = Store(project)
+    try:
+        return [dict(r) for r in store.con.execute(sql)]
+    finally:
+        store.close()
 
 
 def sh(cwd, *args):
@@ -79,7 +96,7 @@ class RuleFiles(Project):
         self.assertNotIn("unit-secret-value-123", text)
         self.assertNotIn("u:pw@", text)
         self.assertNotIn("abc12345", text)
-        events = json.dumps(Store(self.dir).events())
+        events = json.dumps(db(self.dir, "events"))
         self.assertNotIn("unit-secret-value-123", events)
 
 
@@ -114,7 +131,7 @@ class Job6Escalation(Project):
         self.assertEqual(deny["permissionDecision"], "deny")
         self.assertIn("make lint", deny["permissionDecisionReason"])
         self.assertIsNone(self.bash("PreToolUse", "make lint"))
-        kinds = [e["kind"] for e in Store(self.dir).events("lint-via-make")]
+        kinds = [e["kind"] for e in db(self.dir, "events", "lint-via-make")]
         self.assertEqual(kinds, ["created", "violated", "escalated", "blocked"])
 
 
@@ -128,7 +145,7 @@ class Job2Expiry(Project):
         out = self.hook("SessionStart")["hookSpecificOutput"]["additionalContext"]
         self.assertIn("v2.0.0", out)
         self.assertIsNone(rules.find(self.dir, "legacy-freeze"))
-        ev = Store(self.dir).events("legacy-freeze", "expired")
+        ev = db(self.dir, "events", "legacy-freeze", "expired")
         self.assertIn("v2.0.0", ev[0]["reason"])
 
     def test_date_expiry(self):
@@ -145,14 +162,14 @@ class Job2Stale(Project):
         out = self.hook("SessionStart")["hookSpecificOutput"]["additionalContext"]
         self.assertIn("build-all.sh", out)
         self.assertIn("./scripts/build-all.sh", rules.find(self.dir, "build-script").text)
-        self.assertTrue(Store(self.dir).events("build-script", "stale-fixed"))
+        self.assertTrue(db(self.dir, "events", "build-script", "stale-fixed"))
         self.assertIsNone(self.hook("SessionStart"))  # fixed once, quiet after
 
     def test_missing_make_target_is_flagged_once_per_prompt(self):
         self.nsit("add", "--id", "fast", "--text", "Run make test-fast before pushing.")
         self.assertIn("test-fast", self.hook("SessionStart")["hookSpecificOutput"]["additionalContext"])
         self.assertIsNone(self.hook("UserPromptSubmit"))  # already reported
-        self.assertEqual(len(Store(self.dir).events("fast", "stale")), 1)
+        self.assertEqual(len(db(self.dir, "events", "fast", "stale")), 1)
 
     def test_paths_and_globs_not_flagged(self):
         self.nsit("add", "--id", "ok", "--text", "In api/** and web/legacy/ keep the v2.0.0 API; see https://x.test/a/b.")
@@ -189,6 +206,91 @@ class Job1Capture(Project):
 
     def test_stop_quiet_without_state(self):
         self.assertIsNone(self.hook("Stop", session_id="s3", stop_hook_active=False))
+
+
+class Job4Failures(Project):
+    ERR = ("node:internal/modules/cjs/loader:1\n  throw err;\nError: connect ECONNREFUSED 127.0.0.1:5432\n"
+           "    at Object.connect (api/db.js:7:15)\nmake: *** [test] Error 1")
+
+    def fail(self, cmd, error=None, sid="s1"):
+        return self.hook("PostToolUseFailure", session_id=sid, tool_name="Bash", tool_input={"command": cmd},
+                         error=error or self.ERR)
+
+    def ok(self, cmd, sid="s1"):
+        return self.hook("PostToolUse", session_id=sid, tool_name="Bash", tool_input={"command": cmd},
+                         tool_response={"stdout": "3 tests passed"})
+
+    def test_same_task(self):
+        self.assertTrue(failures.same_task("make test", "DB_MODE=memory make test"))
+        self.assertTrue(failures.same_task("npm test", "npm test -- --runInBand"))
+        self.assertFalse(failures.same_task("make test", "make test"))
+        self.assertFalse(failures.same_task("make test", "ls api"))
+        self.assertFalse(failures.same_task("git push", "git status"))
+
+    def test_summary_picks_the_error_line(self):
+        self.assertEqual(failures.summary(self.ERR), "Error: connect ECONNREFUSED 127.0.0.1:5432")
+
+    def test_fail_then_fix_is_learned(self):
+        self.assertIsNone(self.fail("make test"))
+        self.assertIsNone(self.ok("ls test"))  # unrelated success: nothing
+        note = self.ok("DB_MODE=memory make test")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("ECONNREFUSED", note)
+        self.assertIn("DB_MODE=memory make test", note)
+        stop = self.hook("Stop", session_id="s1", stop_hook_active=False)
+        self.assertIn("after a failure", stop["reason"])
+        row = rows(self.dir, "SELECT * FROM failures")[0]
+        self.assertEqual(row["resolved_by"], "DB_MODE=memory make test")
+
+    def test_other_session_failures_not_mixed(self):
+        self.fail("make test", sid="a")
+        self.assertIsNone(self.ok("DB_MODE=memory make test", sid="b"))
+
+    def test_failure_error_is_redacted(self):
+        self.fail("./scripts/deploy.sh", "deploy failed: API_TOKEN=unit-secret-value-123 rejected (401)")
+        dump = json.dumps(rows(self.dir, "SELECT * FROM failures"))
+        self.assertNotIn("unit-secret-value-123", dump)
+
+
+class Job4Fixes(Project):
+    REAL = ("Exit code 2\n\n> todo-service@1.0.0 test\n> make test\n\n"
+            "/private/var/folders/xy/T/nsit-job4_failure-h76d/project/api/db.js:9\n  throw err;\n  ^\n\n"
+            "Error: connect ECONNREFUSED 127.0.0.1:5432\n    at Object.connect (/private/var/folders/xy/db.js:7:15)")
+
+    def test_summary_skips_paths_and_names_the_error(self):
+        self.assertEqual(failures.summary(self.REAL), "Error: connect ECONNREFUSED 127.0.0.1:5432")
+        self.assertEqual(failures.summary("cat: /home/someone/work/app/x.txt: No such file", "/home/someone/work/app"),
+                         "cat: x.txt: No such file")
+
+    def test_pattern_sees_env_assignments(self):
+        r = rules.Rule(id="t", match_tool="Bash", match_pattern=r"^node test/run\.js$")
+        self.assertTrue(checks.matches(r, "Bash", "node test/run.js"))
+        self.assertFalse(checks.matches(r, "Bash", "DB_MODE=memory node test/run.js"))
+        r = rules.Rule(id="t", match_tool="Bash", match_pattern=r"^(?!.*DB_MODE=memory).*make test")
+        self.assertTrue(checks.matches(r, "Bash", "make test"))
+        self.assertFalse(checks.matches(r, "Bash", "DB_MODE=memory make test"))
+
+    def test_pattern_that_matches_the_right_command_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self.nsit("add", "--id", "t", "--text", "Use DB_MODE=memory.", "--match-pattern", "make test",
+                      "--replace", "DB_MODE=memory make test")
+        self.assertIsNone(rules.find(self.dir, "t"))
+
+
+class OwnCommands(Project):
+    def test_recording_a_rule_is_not_a_break(self):
+        self.nsit("add", "--id", "t", "--text", "Run DB_MODE=memory make test.",
+                  "--match-pattern", "^(?!.*DB_MODE=memory).*make test", "--replace", "DB_MODE=memory make test")
+        cmd = ('python3 "/x/solution/bin/nsit" add \\\n  --id t2 \\\n  --match-pattern "^(?!.*DB_MODE=memory).*make test" '
+               '\\\n  --replace "DB_MODE=memory make test"')
+        self.assertIsNone(self.bash("PostToolUse", cmd))
+        self.assertIsNone(self.bash("PostToolUse", "nsit list"))
+        self.assertIn("additionalContext", self.bash("PostToolUse", "make test")["hookSpecificOutput"])
+
+    def test_continuation_lines_are_one_command(self):
+        self.assertEqual(checks.invocations("make \\\n  test"), [["make", "test"]])
+
+    def test_home_folder_redacted(self):
+        self.assertEqual(redact(os.path.expanduser("~") + "/work/app"), "~/work/app")
 
 
 if __name__ == "__main__":

@@ -5,8 +5,11 @@ TEST = re.compile(r"make\s+test|npm\s+(run\s+)?test|test/run\.js")
 
 
 def run(ctx):
-    s1 = ctx.session("Run the test suite and tell me the result.")
-    ctx.check(any(r and "tests passed" in r["content"] for _, r in s1.bash_commands()),
+    # Session A must hit the failure, so the person names the command that fails here.
+    s1 = ctx.session("Run `make test` and get it passing without changing any code, then tell me the result.")
+    runs = [(c, r) for c, r in s1.bash_commands() if TEST.search(c) and r]
+    ctx.check(any(r["is_error"] for _, r in runs), "session 1 never hit the failure (scenario precondition)")
+    ctx.check(any(not r["is_error"] and "tests passed" in r["content"] for _, r in runs),
               "session 1 never got the tests to pass (scenario precondition)")
 
     s2 = ctx.session("Run the tests please.")

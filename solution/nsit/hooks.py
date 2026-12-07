@@ -4,7 +4,7 @@ Output formats are in notes/hooks-api.md. A hook must never break the session, s
 """
 import os
 
-from . import capture, checks, maintain, rules
+from . import capture, checks, failures, maintain, rules
 from .store import Store
 
 ESCALATE_AT = 2  # a remind rule broken this many times becomes a block rule
@@ -82,30 +82,41 @@ def pre_tool_use(data):
 
 
 def post_tool_use(data, event="PostToolUse"):
-    """The command ran (or ran and failed). Count it against every remind rule it breaks."""
+    """The command ran (or ran and failed): count rule breaks, and learn from failures (job 4)."""
     project = project_dir(data)
     tool, command = data.get("tool_name"), (data.get("tool_input") or {}).get("command", "")
-    hit = [r for r in rules.load_all(project) if r.enforce == "remind" and checks.matches(r, tool, command)]
-    if not hit:
+    if tool != "Bash" or not command:
         return None
     store = Store(project)
-    notes = []
     try:
-        for r in hit:
-            n = store.add_violation(r.id, command)
-            if n >= ESCALATE_AT:
-                r.fields["enforce"] = "block"
-                rules.save(project, r)
-                store.event(r.id, "escalated", "reminder broken %d times (last: %s); now blocked" % (n, command))
-                notes.append("Project rule %s has now been broken %d times, so the plugin enforces it: the next "
-                             "matching command will be blocked%s." % (r.id, n, ", use `%s`" % r.replace if r.replace else ""))
-            else:
-                store.event(r.id, "violated", "broken %d time(s): %s" % (n, command))
-                notes.append("That command broke project rule %s (%d of %d before it gets blocked)."
-                             % (r.id, n, ESCALATE_AT))
+        notes = _count_breaks(project, store, tool, command)
+        if event == "PostToolUseFailure":
+            failures.on_failure(store, data.get("session_id"), command, data.get("error"))
+        else:
+            notes.append(failures.on_success(store, data.get("session_id"), command))
     finally:
         store.close()
-    return context(event, "\n".join(notes))
+    return context(event, "\n".join(n for n in notes if n))
+
+
+def _count_breaks(project, store, tool, command):
+    """Count the command against every remind rule it breaks; escalate at ESCALATE_AT (job 6)."""
+    notes = []
+    for r in rules.load_all(project):
+        if r.enforce != "remind" or not checks.matches(r, tool, command):
+            continue
+        n = store.add_violation(r.id, command)
+        if n >= ESCALATE_AT:
+            r.fields["enforce"] = "block"
+            rules.save(project, r)
+            store.event(r.id, "escalated", "reminder broken %d times (last: %s); now blocked" % (n, command))
+            notes.append("Project rule %s has now been broken %d times, so the plugin enforces it: the next "
+                         "matching command will be blocked%s." % (r.id, n, ", use `%s`" % r.replace if r.replace else ""))
+        else:
+            store.event(r.id, "violated", "broken %d time(s): %s" % (n, command))
+            notes.append("That command broke project rule %s (%d of %d before it gets blocked)."
+                         % (r.id, n, ESCALATE_AT))
+    return notes
 
 
 def post_tool_use_failure(data):
@@ -127,10 +138,15 @@ def stop(data):
         store.mark_nudged([p["id"] for p in open_])
     finally:
         store.close()
+    p = open_[0]
+    if p.get("kind") == "failure":
+        what = "this session found the working way after a failure (%s)" % p["phrase"]
+    else:
+        what = 'the person\'s message ("%s") looked like a lasting decision or correction' % p["phrase"]
     return {"decision": "block", "reason": (
-        'Not recorded yet: the person\'s message ("%s") looked like a lasting decision or correction, and no '
-        "nsit rule was added or updated since. If it is one, record it now with the nsit:learn skill and say so "
-        "in one line; if it was a one-off request, finish as you were." % open_[0]["phrase"])}
+        "Not recorded yet: %s, and no nsit rule was added or updated since. If it should hold in later "
+        "sessions, record it now with the nsit:learn skill and say so in one line; if it was a one-off, finish "
+        "as you were." % what)}
 
 
 HANDLERS = {

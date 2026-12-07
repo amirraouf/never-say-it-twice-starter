@@ -17,9 +17,10 @@ ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=\S*$")
 
 
 def invocations(command):
-    """The simple commands in a shell line, each without leading VAR=value assignments."""
+    """The simple commands in a shell line, as word lists (leading VAR=value assignments kept)."""
     out = []
-    for part in SPLIT.split(command or ""):
+    command = (command or "").replace("\\\n", " ")  # a backslash-newline continues the same command
+    for part in SPLIT.split(command):
         part = part.strip().lstrip("({").strip()
         if not part:
             continue
@@ -27,11 +28,22 @@ def invocations(command):
             words = shlex.split(part)
         except ValueError:
             words = part.split()
-        while words and ASSIGN.match(words[0]):
-            words.pop(0)
         if words:
             out.append(words)
     return out
+
+
+def program(words):
+    """The command being run: the first word that is not a VAR=value assignment, or ''."""
+    for w in words:
+        if not ASSIGN.match(w):
+            return os.path.basename(w)
+    return ""
+
+
+def runs_nsit(command):
+    """True if the command line runs the nsit CLI itself."""
+    return any(program(w) == "nsit" or any(x.endswith("/bin/nsit") for x in w) for w in invocations(command))
 
 
 def matches(rule, tool_name, command):
@@ -42,9 +54,12 @@ def matches(rule, tool_name, command):
         pat = re.compile(rule.match_pattern)
     except re.error:
         return False
+    if runs_nsit(command):
+        return False  # recording or listing a rule never breaks it
     for words in invocations(command):
-        if os.path.basename(words[0]) in VIEWERS:
+        if program(words) in VIEWERS:
             continue
+        # Assignments stay in, so a rule can tell `make test` from `DB_MODE=memory make test`.
         if pat.search(" ".join(words)):
             return True
     return False

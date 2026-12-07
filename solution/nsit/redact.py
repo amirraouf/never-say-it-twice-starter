@@ -68,4 +68,9 @@ def redact(text, project=None):
             return key + sep + MASK
         return m.group(0)
 
-    return PATTERNS[0].sub(secret_pair, text)
+    text = PATTERNS[0].sub(secret_pair, text)
+    # Not a secret, but personal: the home folder becomes ~.
+    home = os.path.expanduser("~")
+    if len(home) > 1:
+        text = text.replace(home, "~")
+    return text

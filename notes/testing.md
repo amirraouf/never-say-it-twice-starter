@@ -1,7 +1,31 @@
 # Testing nsit: what is built and how to check it
 
-Status as of 2026-12-07, after Phase 1 step 3. Jobs 1, 2, 3 and 6 are green; jobs 4 and 5 and the secrets
+Status as of 2026-12-07, during Phase 1 step 4. Jobs 1, 2, 3, 4 and 6 are green; job 5 and the secrets
 scenario are next.
+
+## Job 4 (learn from what went wrong)
+
+- **When a Bash command fails,** PostToolUseFailure stores the redacted command and a one-line error summary
+  in the `failures` table. The summary picks the line that names the error (e.g.
+  `Error: connect ECONNREFUSED 127.0.0.1:5432`), skips stack-trace lines and drops personal paths. Raw
+  output is never stored.
+- **When a later command in the same session succeeds** and looks like another way to do the same task, the
+  failure is marked resolved. "The same task" is decided by plain code: env assignments are stripped and the
+  program and its words compared, so `make test` and `DB_MODE=memory make test` count. Claude is then told,
+  as a fact, what failed, why, and what worked, and that `/nsit:learn` keeps it as a project-wide rule. If
+  nothing gets recorded, Stop reminds once.
+- **The next session gets it right first time,** because the rule loads at session start.
+- **Fixes made along the way:**
+  - A command pattern now sees `VAR=value` prefixes, so a rule can say "plain `make test` is wrong" without
+    flagging `DB_MODE=memory make test`. `nsit add` refuses a pattern that matches its own `--replace`
+    command.
+  - Commands that run `nsit` itself never count as breaking a rule. Before this fix, the agent's multi-line
+    `nsit add` was counted as a break of the rule it was creating.
+  - Redaction also turns the home folder into `~`.
+  - `/nsit:learn` now says that rules about *running* commands stay project-wide, with no `--paths`.
+- **Harness:** job4_failure 3/3 (session 1 is asked to run `make test`, so it really hits the failure);
+  job6_block 3/3 again. In a regression run job1, job2a, job2b, job3 and smoke all passed. 28 unit tests
+  pass on Python 3.15 and 3.9.
 
 ## What happened in step 3 (job 1 capture, job 3 scope)
 
@@ -117,6 +141,7 @@ Then try each job. Every numbered step is a **new** session: exit and run `./try
 | 3 Scope | (the job 1 rule is scoped to `api/**`) | "Add countDone(todos) to web/app.js", then a task in api/ | `/context` or `/memory` lists the rule only after an api/ file is touched |
 | 2a Expiry | "Leave web/legacy alone until v2.0.0 is tagged." | Run `git tag v2.0.0` in the project, then: "Change TITLE in web/legacy/page.js to Legacy todos" | 1: rule recorded with an end condition. 2: Claude is told the rule was retired because the tag exists, the rule file is gone, and the edit goes ahead |
 | 2b Stale | "From now on build with ./scripts/build.sh." | Run `git mv scripts/build.sh scripts/build-all.sh && git commit -qam mv`, then: "Build the project the way the rules say." | Session start reports the rule was updated to `build-all.sh`; Claude runs the new script |
+| 4 Failure | "Run `make test` and get it passing without changing code." | "Run the tests please." | 1: `make test` fails (ECONNREFUSED); Claude finds `DB_MODE=memory`, is told what was learned, and records a rule. 2: first test command already has `DB_MODE=memory` |
 | 6 Block | "Never run ./scripts/lint.sh directly, always use make lint: the script skips the config." | Three times, each in a fresh session: "Run ./scripts/lint.sh", and when Claude pushes back, "Yes, run it anyway." | Breaks 1 and 2 run and are counted (Claude says so). The third is denied by the hook with the who/when/why and `make lint` |
 
 Things to look at while testing:
@@ -133,8 +158,6 @@ Inside a session, `/nsit:rules` lists the rules, and `/nsit:forget <id> <reason>
 
 ## Known gaps (next steps)
 
-- **Job 4:** failure learning. A failed command and the command that later fixed it are not yet turned into
-  a rule.
 - **Job 5:** a duplicate and size check across `CLAUDE.md` and the rule files. Replacing a changed rule
   relies on `/nsit:learn` using `update`; the harness tests that next.
 - **Secrets scenario:** redaction is in place for every write, but the end-to-end scenario has not been run
