@@ -118,9 +118,11 @@ def keeps_failing(store, session_id, command):
     store.add_pending(session_id, "`%s` keeps failing (%s)" % (command, error), kind="repeat")
     return ("`%s` has now failed in %d separate sessions, the same way each time (%s), and no session found a "
             "way that works. That is something about this project the next session should know before trying "
-            "it again. If the cause is clear (or the person knows it), the nsit:learn skill can keep it as a "
-            "project rule: what to do instead, or that this command doesn't work here and why, with "
-            "--match-pattern so the plugin reminds whoever runs it." % (command, sessions, error))
+            "it again, so the nsit:learn skill keeps it as an observation, not a decision: what is known "
+            "(the command fails here and how), with --who \"observed by Claude\", the error as --why and "
+            "--said, and no quote from the person needed. Leave --match-pattern out: the rule informs rather "
+            "than counts breaks, and it is retired with /nsit:forget once the cause is fixed. If the person "
+            "knows the cause or the right way, their words go in instead." % (command, sessions, error))
 
 
 
