@@ -6,6 +6,8 @@ Tables:
   failures    failed commands (redacted) and how they were resolved (job 4)
   pending     something worth keeping, not yet recorded: a decision in a prompt (only the trigger phrase is
               kept) or a failure that was resolved (redacted commands)
+  sessions    one row per session started, to measure "not come up in the last N sessions"
+  hits        when each rule last came up: its command was matched, or Claude Code loaded its scoped file
 """
 import datetime
 import json
@@ -27,11 +29,15 @@ CREATE TABLE IF NOT EXISTS failures (
 CREATE TABLE IF NOT EXISTS pending (
   id INTEGER PRIMARY KEY, ts TEXT NOT NULL, session_id TEXT, phrase TEXT, nudged INTEGER NOT NULL DEFAULT 0,
   kind TEXT NOT NULL DEFAULT 'decision');
+CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY, ts TEXT NOT NULL, session_id TEXT UNIQUE);
+CREATE TABLE IF NOT EXISTS hits (
+  rule_id TEXT PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0, last_seen TEXT, last_session INTEGER);
 """
 
 
 def now():
-    return datetime.datetime.now().replace(microsecond=0).isoformat()
+    # Microseconds, so rows written within one second still order correctly ("sessions since a rule changed").
+    return datetime.datetime.now().isoformat(timespec="microseconds")
 
 
 class Store:
@@ -83,6 +89,31 @@ class Store:
         row = self.con.execute("SELECT count FROM violations WHERE rule_id = ?", (rule_id,)).fetchone()
         return row["count"] if row else 0
 
+    def start_session(self, session_id):
+        """Count a session once (a resumed or compacted session keeps its id)."""
+        with self.con:
+            self.con.execute("INSERT OR IGNORE INTO sessions (ts, session_id) VALUES (?, ?)", (now(), session_id))
+
+    def session_number(self):
+        row = self.con.execute("SELECT max(id) AS n FROM sessions").fetchone()
+        return row["n"] or 0
+
+    def add_hit(self, rule_id):
+        with self.con:
+            self.con.execute(
+                "INSERT INTO hits (rule_id, count, last_seen, last_session) VALUES (?, 1, ?, ?) "
+                "ON CONFLICT(rule_id) DO UPDATE SET count = count + 1, last_seen = excluded.last_seen, "
+                "last_session = excluded.last_session", (rule_id, now(), self.session_number()))
+
+    def hits(self, rule_id):
+        row = self.con.execute("SELECT * FROM hits WHERE rule_id = ?", (rule_id,)).fetchone()
+        return dict(row) if row else {"rule_id": rule_id, "count": 0, "last_seen": None, "last_session": None}
+
+    def sessions_since(self, ts):
+        """How many sessions started at or after `ts`."""
+        row = self.con.execute("SELECT count(*) AS n FROM sessions WHERE ts >= ?", (ts,)).fetchone()
+        return row["n"]
+
     def add_pending(self, session_id, phrase, kind="decision"):
         with self.con:
             self.con.execute("INSERT INTO pending (ts, session_id, phrase, kind) VALUES (?, ?, ?, ?)",
@@ -103,6 +134,9 @@ class Store:
         with self.con:
             self.con.execute("INSERT INTO failures (ts, session_id, command, error) VALUES (?, ?, ?, ?)",
                              (now(), session_id, self._r(command), self._r(error)))
+
+    def failures(self):
+        return [dict(r) for r in self.con.execute("SELECT * FROM failures ORDER BY id")]
 
     def open_failures(self, session_id):
         """Unresolved failures in this session, newest first."""

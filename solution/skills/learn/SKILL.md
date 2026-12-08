@@ -31,6 +31,11 @@ Steps:
    - `--when`: today's date, YYYY-MM-DD.
    - `--why`: the reason they gave, in a few words, or "not stated".
    - `--said`: a short quote of their own words.
+   - **Something observed, not decided** (a command that failed and what worked, or one that keeps
+     failing): nobody said it, so don't invent a quote or a reason. Use `--who "observed by Claude"`,
+     `--why` for the error as seen (e.g. "staging returned 401 in 2 sessions"), and `--said` for the error
+     line itself. Write `--text` as what is known ("`make deploy` fails: staging rejects the token; check
+     the token before rerunning"), not as an order the person gave.
 4. **Scope.** If the rule is about *editing code* in one folder or one kind of file, add `--paths` with
    globs relative to the project root (repeat for several, e.g. `--paths "api/**"`), so it loads only when
    that code is touched. Leave it out when the rule applies everywhere, and always leave it out for rules

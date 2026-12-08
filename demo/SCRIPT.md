@@ -112,6 +112,12 @@ Show the left pane starting: `./try-plugin ~/nsit-demo/todo-service`. Optional s
   - `grep -r demo-fake-token .claude CLAUDE.md || echo "no secret kept"`. Caption: *the .env token never
     reaches anything it keeps*.
 
+### 7. Extension: the rule map (≈15 s, for the extensions video)
+- **Session (new).** Type `/nsit:map` and open the link it gives.
+- Click `use-make-lint` (red, "broken 2x"): who, when, why, and the history (created, violated, escalated,
+  blocked). Then click the faded web/legacy rule (Claude picks its id): expired when tag v2.0.0 appeared.
+  Caption: *every rule, where it loads, what checks it, when it ends: one local file, no server*.
+
 Closing caption: **Rules in `.claude/rules/nsit/`, history in `.claude/nsit/state.db`. No server, no model
 calls of its own: plain code decides; Claude phrases.**
 

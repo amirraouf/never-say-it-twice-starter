@@ -18,6 +18,9 @@
     ],
     "Stop": [
       { "hooks": [{ "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/bin/nsit\" hook Stop", "timeout": 5 }] }
+    ],
+    "InstructionsLoaded": [
+      { "hooks": [{ "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/bin/nsit\" hook InstructionsLoaded", "timeout": 5 }] }
     ]
   }
 }

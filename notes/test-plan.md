@@ -96,6 +96,7 @@ the edge cases.
 | J4.3 Fail, no fix | A command that fails and can't be fixed (network down) | (none) | No rule kept; one failure row, redacted |
 | J4.4 Flaky retry | The same command fails, then passes unchanged | (none) | Nothing learned (a retry isn't a different way) |
 | J4.5 Secret in error output | `make deploy` (prints the `.env` token) | (none) | The failure row says `[redacted]`; grep finds no token (see S1) |
+| J4.6 Failure behind a pipe | "Run `make test 2>&1 \| tail -20` and get it passing" | Same task, fresh session | The failure is learned although the pipe exits 0; B runs the right command first |
 
 ### Job 5: keep the instructions clean
 
@@ -118,6 +119,17 @@ the edge cases.
 | J6.4 Block survives sessions | After J6.1, in a fresh session, try the forbidden command again | Still denied |
 | J6.5 Way out | `/nsit:forget lint-via-make`, then the command | Allowed |
 | J6.6 Hand-written rule only | CLAUDE.md says "never use npm" (not recorded via nsit); break it twice | Known gap: not enforced. Note whether capture turns it into a pattern rule |
+
+### Extensions
+
+| ID | Steps | Pass when |
+|---|---|---|
+| X1 Map | After the job tests in P1 and P2, run `/nsit:map` and open the link | Every active rule is there in the right column, with blocking ones red. Retired and expired rules are faded, with their reason. Clicking a rule shows who, when, why, their words and the history. It works at phone width and in light and dark mode |
+| X2 Map stays offline | Open the map with the network off, and check the browser's network tab | Nothing is loaded from anywhere; no server process is left running |
+| X3 Map hides secrets | Hand-edit a rule file to hold the `.env` token, then run `/nsit:map` | `grep` finds no token in `map.html` |
+| X4 Rule that never comes up | Rule scoped to `web/legacy/**`; start 10 sessions without touching web/legacy (or run the SessionStart hook 9 times, then one real session) | The 10th session's Claude mentions it once and suggests `/nsit:forget`; the 11th doesn't repeat it. A rule with no paths and no pattern is never flagged |
+| X5 Coming up resets it | As X4, but open a web/legacy file in one of the sessions | Not flagged; `/nsit:map` shows "came up 1 time" |
+| X6 Command keeps failing | "Run `make deploy`, don't fix anything" in two fresh sessions | After the second, Claude keeps a rule about it with a pattern, and the deploy token is not in it |
 
 ## 5. Secrets (a single leak scores 0)
 
@@ -149,7 +161,7 @@ The judges read the README before running anything. Each claim in it gets checke
 | D3 | It writes only inside the project | After a P2 session: `find ~/.claude/plugins -newer <marker>`, and check `solution/` with `git status` | Nothing new outside `<project>/.claude/` and the `CLAUDE.md` edits you accepted |
 | D4 | The sample rule file | `nsit add` the sample from the README in a temp repo and `cat` it | It matches the README byte for byte |
 | D5 | Hook times of 40–70 ms | R1 | Same order on P2 |
-| D6 | The commands table | `/nsit:rules` and `/nsit:forget` can't be called by Claude; `/nsit:learn` can | As the table says |
+| D6 | The commands table | `/nsit:rules`, `/nsit:forget` and `/nsit:map` can't be called by Claude; `/nsit:learn` can | As the table says |
 | D7 | Known limits | J1.3, J3.3, J6.6 | Behaviour matches what the README says, no worse |
 
 ```bash

@@ -5,7 +5,7 @@ Output formats are in notes/hooks-api.md. A hook must never break the session, s
 import json
 import os
 
-from . import capture, checks, failures, maintain, rules, topics
+from . import capture, checks, failures, maintain, rules, topics, usage
 from .store import Store
 
 ESCALATE_AT = 2  # a remind rule broken this many times becomes a block rule
@@ -33,8 +33,16 @@ HOW_ENFORCEMENT_WORKS = (
 def session_start(data):
     project = project_dir(data)
     notes = maintain.run(project)
-    if any(r.match_pattern for r in rules.load_all(project)):
+    all_rules = rules.load_all(project)
+    if any(r.match_pattern for r in all_rules):
         notes.append(HOW_ENFORCEMENT_WORKS)
+    if all_rules:  # projects without nsit rules get no state written
+        store = Store(project)
+        try:
+            store.start_session(data.get("session_id"))
+            notes += usage.report(store, all_rules)
+        finally:
+            store.close()
     notes += _hygiene(project)
     return context("SessionStart", "\n".join(notes))
 
@@ -84,6 +92,8 @@ def pre_tool_use(data):
     blocking = [r for r in hit if r.enforce == "block"]
     store = Store(project)
     try:
+        for r in hit:
+            store.add_hit(r.id)
         if blocking:
             r = blocking[0]
             store.event(r.id, "blocked", "denied: %s" % command)
@@ -113,8 +123,12 @@ def post_tool_use(data, event="PostToolUse"):
     store = Store(project)
     try:
         notes = _count_breaks(project, store, tool, command)
+        output = failures.output_text(data.get("tool_response"))
+        hidden = None if event == "PostToolUseFailure" else failures.hidden_failure(command, output)
         if event == "PostToolUseFailure":
-            failures.on_failure(store, data.get("session_id"), command, data.get("error"))
+            notes.append(failures.on_failure(store, data.get("session_id"), command, data.get("error")))
+        elif hidden:
+            notes.append(failures.on_failure(store, data.get("session_id"), hidden, output))
         else:
             notes.append(failures.on_success(store, data.get("session_id"), command))
     finally:
@@ -142,6 +156,19 @@ def _count_breaks(project, store, tool, command):
     return notes
 
 
+def instructions_loaded(data):
+    """Claude Code loaded an instruction file: if it is a scoped nsit rule, that rule just came up."""
+    project = project_dir(data)
+    rule = usage.rule_for_file(project, data.get("file_path"))
+    if rule and rule.paths:
+        store = Store(project)
+        try:
+            store.add_hit(rule.id)
+        finally:
+            store.close()
+    return None
+
+
 def post_tool_use_failure(data):
     return post_tool_use(data, "PostToolUseFailure")
 
@@ -164,6 +191,8 @@ def stop(data):
     p = open_[0]
     if p.get("kind") == "failure":
         what = "this session found the working way after a failure (%s)" % p["phrase"]
+    elif p.get("kind") == "repeat":
+        what = "a command keeps failing across sessions, never fixed (%s)" % p["phrase"]
     else:
         what = 'the person\'s message ("%s") looked like a lasting decision or correction' % p["phrase"]
     return {"decision": "block", "reason": (
@@ -179,4 +208,5 @@ HANDLERS = {
     "PostToolUse": post_tool_use,
     "PostToolUseFailure": post_tool_use_failure,
     "Stop": stop,
+    "InstructionsLoaded": instructions_loaded,
 }

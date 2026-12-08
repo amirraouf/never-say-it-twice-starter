@@ -5,7 +5,7 @@ it, when and why. It brings each rule back only where it applies, ends a rule wh
 learns from commands that failed and were then fixed. Old lines are replaced rather than piled up. A rule
 that keeps getting broken is blocked instead of repeated.
 
-**Demo video (≤ 3 min):** _link to come_
+**Demo video (≤ 5 min):** [link](https://youtu.be/xy5IVpOWy1I)
 
 ## Install
 
@@ -38,7 +38,7 @@ who decided it, when and why.
 | **Remember what was agreed, and why** | A hook spots decision wording in your message ("from now on", "we agreed", "change of plan", "leave X alone until…", "no, we use…"). Claude records it through `/nsit:learn` as one rule file with who (your git name plus anyone you named), when (today), why, and your words. If Claude didn't record it, you get one reminder before the turn ends. |
 | **Know when a rule stops applying** | A rule can end on a tag (`v2.0.0`), a date, a merged branch, or a file appearing or disappearing. At session start and on each message, plain code checks those conditions and retires the rule, logging the reason. When a script a rule names was renamed in git, the rule is rewritten to the new path. When a path or make/npm target is gone for good, the rule is flagged once as stale. |
 | **Apply a rule only where it belongs** | Rules about code get `paths:` (e.g. `api/**`), so Claude Code loads them only when Claude touches a matching file. Command rules are checked on every Bash call, and only that command triggers them. |
-| **Learn from what went wrong** | When a command fails and a different command for the same task then succeeds, nsit tells Claude what it learned ("`make test` failed with ECONNREFUSED; `DB_MODE=memory make test` worked") and asks it to keep that as a rule. The next session runs the right command first. |
+| **Learn from what went wrong** | When a command fails and a different command for the same task then succeeds, nsit tells Claude what it learned ("`make test` failed with ECONNREFUSED; `DB_MODE=memory make test` worked") and asks it to keep that as a rule. A failure hidden by a pipe (`make test 2>&1 \| tail`) counts too, when the output clearly shows an error. The next session runs the right command first. |
 | **Keep the instructions clean** | One rule per file, one version per rule. `nsit add` refuses a second rule on the same topic, so Claude updates the existing one with the new reason. When the old version is a hand-written line in `CLAUDE.md` or `.claude/rules/`, Claude is told to delete that line. At session start nsit reports duplicate lines, files over 200 lines, and nsit rules that overlap hand-written ones, each once. |
 | **Stop a rule being broken again** | A command rule carries a pattern and the right command. Each time the command runs anyway it is counted, and Claude is told. After the second break the rule becomes `block`, and the PreToolUse hook denies the command with who, when, why and what to run instead. Reading the file (`cat`, `grep`) never counts. |
 
@@ -53,9 +53,42 @@ records it through the CLI, so every write goes through the same checks and reda
 | `/nsit:learn <what was decided>` | you or Claude | Keep a decision or correction as a rule (or update the existing one) |
 | `/nsit:rules` | you | List rules with who, when, why, scope, enforce level, times broken and end condition |
 | `/nsit:forget <rule-id> [reason]` | you | Retire a rule; the reason stays in the history |
+| `/nsit:map` | you | Draw the rule map (see below) |
 
 The same actions are available from a shell: `python3 <plugin>/bin/nsit list | add | update | retire |
-check`. Run `nsit --help` for the options.
+check | map`. Run `nsit --help` for the options.
+
+### Extensions
+
+Beyond the six jobs, from the brief's list of ideas and our own:
+
+- **A command that keeps failing becomes an instruction.** When the same command fails the same way in two
+  sessions and nothing fixed it, Claude is asked to keep what is known (for example, "don't rerun `make
+  deploy` until the staging token is rotated"), recorded as an observation (who: "observed by Claude", why: the
+  error), with no quote invented for you. It has no command pattern, so it informs rather than blocks, and
+  you retire it with `/nsit:forget` once the cause is fixed.
+  It asks once per command, and not when a rule already covers it.
+- **Rules that never matter are offered for retirement.** A scoped rule comes up when Claude Code loads it
+  (Claude touched a matching file); a command rule comes up when its command is matched. After 10 sessions
+  without coming up, Claude mentions it once and suggests `/nsit:forget <id>`. You decide; nothing is
+  retired on its own. Rules that load every session and have no command can't be measured, so they are left
+  alone.
+- **Failures hidden by a pipe** are learned from (see job 4 above).
+- **The rule map**, below.
+
+### The rule map
+
+`/nsit:map` writes one self-contained HTML page and gives you its `file://` link. The page has four
+columns:
+- **where it loads** (the whole project, or a path glob);
+- **the rule**, coloured blue for a reminder and red when it blocks;
+- **its command check** (the pattern, whether it reminds or denies, and what to run instead);
+- **when it ends** (the end condition, and whether it is met).
+
+Retired and expired rules are rebuilt from the history and drawn faded. Click a rule to see who decided
+it, when, why, the person's own words, its file, how often it was broken, and every event since it was
+created. The page is read-only and loads nothing from the network. It is plain SVG and script, with no
+libraries. Everything on it is redacted once more before it is written.
 
 ## What it writes, and where
 
@@ -64,7 +97,8 @@ Everything stays inside the project. Nothing is written to your home folder or t
 | Path | What | Commit it? |
 |---|---|---|
 | `.claude/rules/nsit/<id>.md` | One rule per file. Claude Code loads these natively. The body is one line with the rule and who/when/why. The frontmatter holds `paths:` (scope) and an `nsit:` block (provenance, enforce level, command pattern, end condition), which Claude Code ignores. | Yes: your team shares the rules |
-| `.claude/nsit/state.db` | SQLite: each rule's history (created, updated, broken, escalated, blocked, expired, stale, each with a reason), break counts, recent failed commands with a one-line error, and decisions spotted but not yet recorded | No: the folder has its own `.gitignore` |
+| `.claude/nsit/state.db` | SQLite: each rule's history (created, updated, broken, escalated, blocked, expired, stale, each with a reason), break counts, how often each rule came up, a count of sessions, recent failed commands with a one-line error, and decisions spotted but not yet recorded | No: the folder has its own `.gitignore` |
+| `.claude/nsit/map.html` | The rule map, only when you run `/nsit:map`; rewritten each time | No |
 | `.claude/nsit/errors.log` | Only if a hook itself crashes; hooks never block your session | No |
 | `CLAUDE.md`, `.claude/rules/*.md` | Only when Claude deletes an outdated line that an nsit rule replaces. You accept that edit like any other | Yours |
 
@@ -105,7 +139,7 @@ nothing can skip it. On top of that, the `/nsit:learn` skill tells Claude never 
 ## Network and model calls
 
 **None.** nsit is about 1,350 lines of plain Python standard-library code. It makes no HTTP requests,
-opens no sockets and calls no model. The only program it runs is local, read-only `git`:
+opens no sockets, starts no server and calls no model. The rule map is a local file that loads nothing. The only program it runs is local, read-only `git`:
 - `rev-parse` (does a tag exist);
 - `merge-base --is-ancestor` (is a branch merged);
 - `log --diff-filter=R` (was a file renamed);
@@ -118,11 +152,12 @@ The only model involved is your own Claude Code session, which writes the rule w
 
 | Event | What it does | Typical time |
 |---|---|---|
-| SessionStart | Retire expired rules, fix renamed paths, flag stale ones, report instruction hygiene, explain enforcement | 40–70 ms |
+| SessionStart | Retire expired rules, fix renamed paths, flag stale ones, report instruction hygiene and rules that never come up, explain enforcement | 40–70 ms |
 | UserPromptSubmit | Re-check end conditions; spot decision wording and show Claude related existing rules | |
 | PreToolUse (Bash) | Remind on a `remind` rule's command, deny a `block` rule's command | |
-| PostToolUse / PostToolUseFailure (Bash) | Count breaks and escalate after 2; record failures and learn when a different command fixes them | |
-| Stop | One reminder if a spotted decision or learned fix was not recorded | |
+| PostToolUse / PostToolUseFailure (Bash) | Count breaks and escalate after 2; record failures (also those hidden by a pipe), learn when a different command fixes them, and speak up when one keeps failing | |
+| Stop | One reminder if a spotted decision, learned fix or repeated failure was not recorded | |
+| InstructionsLoaded | Note that a scoped nsit rule came up (Claude Code loaded it); nothing else | |
 
 ## Limits we know about
 
@@ -139,8 +174,8 @@ The only model involved is your own Claude Code session, which writes the rule w
 
 - `solution/`: the plugin (`hooks/hooks.json`, `bin/nsit`, `nsit/*.py`, `skills/`).
 - `harness/`: an eval harness. It runs real headless Claude sessions under final-round conditions on a
-  synthetic project, one scenario per job plus a secrets scenario, and every scenario passes 3 of 3 runs.
-  It also holds 35 offline unit tests: `.venv/bin/python3 -m unittest harness/test_unit.py`.
+  synthetic project. It has one scenario per job, a secrets scenario, and one per extension; the job and
+  secrets scenarios pass 3 of 3 runs. It also holds 44 offline unit tests: `.venv/bin/python3 -m unittest harness/test_unit.py`.
 - `demo/`: the demo project and recording script, plus a headless rehearsal (`demo/dryrun.py`).
 - `notes/`:
   - hook API notes and deviations from the plan;
