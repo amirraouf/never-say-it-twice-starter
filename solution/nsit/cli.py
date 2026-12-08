@@ -7,7 +7,7 @@ import re
 import sys
 import traceback
 
-from . import checks, hooks, maintain, rules, topics
+from . import checks, graph, hooks, maintain, rules, topics
 from .redact import redact
 from .store import Store
 
@@ -165,6 +165,13 @@ def cmd_check(args):
     print("\n".join(notes) if notes else "All rules current.")
 
 
+def cmd_map(args):
+    out, data = graph.write(args.project, args.out)
+    gone = sum(1 for r in data["rules"] if r["ended"])
+    print("Rule map: %d active rule(s), %d retired or expired." % (len(data["rules"]) - gone, gone))
+    print("Open it in a browser: file://%s" % os.path.abspath(out))
+
+
 def cmd_redact(args):
     sys.stdout.write(redact(sys.stdin.read(), args.project))
 
@@ -227,6 +234,10 @@ def main(argv=None):
 
     p = sub.add_parser("check", help="retire expired rules, fix or flag stale ones")
     p.set_defaults(func=cmd_check)
+
+    p = sub.add_parser("map", help="write the rule map: one self-contained HTML file, no server")
+    p.add_argument("--out", help="where to write it (default: .claude/nsit/map.html)")
+    p.set_defaults(func=cmd_map)
 
     p = sub.add_parser("redact", help="redact secrets from stdin")
     p.set_defaults(func=cmd_redact)
