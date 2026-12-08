@@ -356,7 +356,7 @@ ol.events .t { color: var(--muted); font-size: 12px; }
     }
     item("Times broken", r.violations ? String(r.violations) : "");
     item("Came up", !r.measurable ? "loads every session, so it can't be measured" :
-         r.hits ? r.hits + " time(s), last " + r.last_hit.replace("T", " ") : "not yet");
+         r.hits ? r.hits + " time(s), last " + r.last_hit.slice(0, 19).replace("T", " ") : "not yet");
     item("Quiet", r.idle ? "hasn't come up for a while; it may no longer matter (/nsit:forget " + r.id + ")" : "", "warn");
     item("Ends", r.expiry ? r.expiry + (r.expiry_met ? " (met: " + r.expiry_met + "; retired at the next session start)" : "") : "");
     item("Stale", r.stale.join("; "), "warn");
@@ -364,7 +364,7 @@ ol.events .t { color: var(--muted); font-size: 12px; }
       var ol = el("ol", "events");
       r.events.forEach(function (e) {
         var li = el("li"), k = el("span", "k"), t = el("span", "t");
-        k.textContent = e.kind; t.textContent = " " + e.ts.replace("T", " ");
+        k.textContent = e.kind; t.textContent = " " + e.ts.slice(0, 19).replace("T", " ");
         li.appendChild(k); li.appendChild(t);
         if (e.reason) { li.appendChild(el("br")); li.appendChild(document.createTextNode(e.reason)); }
         ol.appendChild(li);

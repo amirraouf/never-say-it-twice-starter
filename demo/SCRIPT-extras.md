@@ -60,7 +60,7 @@ Caption: *one-step install from the repo*.
   went into anything nsit kept.
 
 ### E3. A rule that never comes up is offered for retirement (≈20 s)
-- **Right pane:** `stage quiet`. This keeps an old rule from a teammate, scoped to `web/legacy/**`, then
+- **Right pane** (in `~/nsit-demo/extras`): `stage quiet`. This keeps an old rule from a teammate, scoped to `web/legacy/**`, then
   plays 9 sessions in which nobody touched web/legacy (the real SessionStart hook, run 9 times).
   Caption: *a rule nobody has needed for 10 sessions*.
 - **Session (new):**

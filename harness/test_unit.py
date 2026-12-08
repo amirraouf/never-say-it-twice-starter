@@ -426,6 +426,15 @@ class Extensions(Project):
         self.assertNotIn("has not come up", out)
         self.assertEqual(db(self.dir, "hits", "legacy")["count"], usage.IDLE_AFTER)
 
+    def test_rule_added_again_gets_a_fresh_quiet_spell(self):
+        for run in range(2):  # the same second, as `demo/stage.sh quiet` run twice
+            if run:
+                self.nsit("retire", "--id", "legacy", "--reason", "again")
+            self.nsit("add", "--id", "legacy", "--text", "Leave web/legacy alone.", "--paths", "web/legacy/**")
+            notes = [json.dumps(self.start("r%d-%d" % (run, i))) for i in range(usage.IDLE_AFTER)]
+            self.assertEqual(sum("legacy has not come up" in n for n in notes), 1, "run %d" % run)
+            self.assertIn("legacy has not come up", notes[-1])
+
     def test_no_state_without_rules(self):
         self.start("s1")
         self.assertFalse(os.path.exists(os.path.join(self.dir, ".claude", "nsit")))

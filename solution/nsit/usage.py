@@ -37,10 +37,18 @@ def idle(store, all_rules):
         if not since:
             continue
         n = store.sessions_since(since)
-        reported = any(e["ts"] >= since for e in store.events(r.id, kind="idle"))
-        if n >= IDLE_AFTER and not reported:
+        if n >= IDLE_AFTER and not _reported(store, r):
             out.append((r, n, since))
     return out
+
+
+def _reported(store, rule):
+    """Already reported for this quiet spell: an idle event after the rule's last change and last hit.
+    Changes are ordered by event id, which, unlike a timestamp, can't tie within one second."""
+    evs = store.events(rule.id)
+    changed = max([e["id"] for e in evs if e["kind"] in ("created", "updated", "stale-fixed")] or [0])
+    last_hit = store.hits(rule.id)["last_seen"]
+    return any(e["kind"] == "idle" and e["id"] > changed and (not last_hit or e["ts"] >= last_hit) for e in evs)
 
 
 def report(store, all_rules):

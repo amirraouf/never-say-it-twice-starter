@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS hits (
 
 
 def now():
-    return datetime.datetime.now().replace(microsecond=0).isoformat()
+    # Microseconds, so rows written within one second still order correctly ("sessions since a rule changed").
+    return datetime.datetime.now().isoformat(timespec="microseconds")
 
 
 class Store:
