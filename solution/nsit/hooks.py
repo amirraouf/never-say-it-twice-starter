@@ -87,9 +87,9 @@ def pre_tool_use(data):
         if blocking:
             r = blocking[0]
             store.event(r.id, "blocked", "denied: %s" % command)
-            reason = ('Blocked by project rule %s: %s Run `%s` instead.'
-                      % (r.id, r.body(), r.replace) if r.replace else
-                      "Blocked by project rule %s: %s" % (r.id, r.body()))
+            body = r.body() if r.body().endswith((".", "!", "?")) else r.body() + "."
+            reason = ('Blocked by project rule %s: %s Run `%s` instead.' % (r.id, body, r.replace) if r.replace
+                      else "Blocked by project rule %s: %s" % (r.id, body))
             return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                            "permissionDecisionReason": reason}}
         notes = []
