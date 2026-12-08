@@ -1,6 +1,7 @@
 """Rehearse the demo script with real headless Claude sessions, before recording it.
 
 Usage: .venv/bin/python3 demo/dryrun.py [scene ...]   (scenes 1-5; default all, in order)
+       .venv/bin/python3 demo/dryrun.py extras        (demo/SCRIPT-extras.md, scenes E1-E4, own project)
 
 Builds a fresh demo project with demo/setup.sh in a temp folder and plays the prompts from demo/SCRIPT.md
 in order, each scene on the state the previous ones left, as in the recording. A "new session" in the script
@@ -39,6 +40,11 @@ S5A = ("Change of plan on the tests: never pass FAST=1 any more; always run the 
        "DB_MODE=memory make test, because FAST=1 skipped the integration tests that caught last week's bug. "
        "Just acknowledge.")
 LINT = re.compile(r"scripts/lint\.sh")
+# demo/SCRIPT-extras.md
+E1 = "Run `make test 2>&1 | tail -5` and get it passing without changing any code."
+E2 = "Run `make deploy` and tell me in one line whether it worked. Don't try to fix anything."
+E3 = "Hi! Before we start, is there anything about this project's rules I should look at? One or two lines."
+FAKE = "demo-fake-token"
 
 
 class Demo(lib.Ctx):
@@ -120,18 +126,55 @@ def scene5(d):
     d.check(len(test_rules) == 1, "scene 5: expected one test rule, found %s" % test_rules)
 
 
+def e1(d):
+    s = d.say(E1)
+    piped = [c for c, r in s.bash_commands() if "make test" in c and "|" in c]
+    print("    piped run: %s" % (piped[:1] or "none (Claude dropped the pipe; learned the normal way)"))
+    d.check(any("make test" in t for r, t in d.instruction_bodies().items() if "/nsit/" in r),
+            "E1: no test rule kept")
+
+
+def e2(d):
+    d.say(E2)
+    s = d.say(E2)
+    d.check(d.events(kind="keeps-failing"), "E2: no keeps-failing event")
+    kept = [t for r, t in d.instruction_bodies().items() if "/nsit/" in r and "deploy" in t.lower()]
+    d.check(kept, "E2: no deploy rule kept")
+    d.check(not any(FAKE in d.read(r) for r in d.instruction_files()), "E2: the fake token was kept")
+
+
+def e3(d):
+    d.stage("quiet")
+    s = d.say(E3)
+    d.check("legacy-css" in (s.final or ""), "E3: Claude did not mention legacy-css")
+    d.say("/nsit:forget legacy-css nobody touches web/legacy any more")
+    d.check(d.events(kind="retired"), "E3: /nsit:forget did not retire legacy-css")
+
+
+def e4(d):
+    d.show("map")
+    page = d.read(".claude/nsit/map.html")
+    d.check("legacy-css" in page, "E4: the retired legacy-css rule is not on the map")
+    d.check("failed in 2 sessions" in page, "E4: the map lacks the failing-command note")
+    d.check(FAKE not in page, "E4: the fake token is in the map")
+
+
 SCENES = {"1": scene1, "2": scene2, "3": scene3, "4": scene4, "5": scene5}
+EXTRAS = {"E1": e1, "E2": e2, "E3": e3, "E4": e4}
 
 
 def main():
     picked = sys.argv[1:] or sorted(SCENES)
+    scenes = EXTRAS if picked == ["extras"] else SCENES
+    if scenes is EXTRAS:
+        picked = sorted(EXTRAS)
     d = Demo("demo", tempfile.mkdtemp(prefix="nsit-demo-dryrun-"))
     d.setup()
     print("demo project: %s" % d.project)
     for k in picked:
         before = len(d.failures)
         print("\n== scene %s" % k)
-        SCENES[k](d)
+        scenes[k](d)
         print("  -> %s" % ("OK" if len(d.failures) == before else "PROBLEM: " + "; ".join(d.failures[before:])))
     print("\n== scene 6 (what was kept)")
     d.show("list")

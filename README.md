@@ -64,7 +64,7 @@ Beyond the six jobs, from the brief's list of ideas and our own:
 
 - **A command that keeps failing becomes an instruction.** When the same command fails the same way in two
   sessions and nothing fixed it, Claude is asked to keep what is known (for example, "don't rerun `make
-  deploy` until the staging token is rotated"), with a command pattern so whoever runs it next gets reminded.
+  deploy` until the staging token is rotated"). It is asked to add a command pattern too, so whoever runs it next gets reminded.
   It asks once per command, and not when a rule already covers it.
 - **Rules that never matter are offered for retirement.** A scoped rule comes up when Claude Code loads it
   (Claude touched a matching file); a command rule comes up when its command is matched. After 10 sessions
