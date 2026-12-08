@@ -8,7 +8,9 @@ does not:
 - edge cases and negative tests;
 - robustness, privacy, and the demo.
 
-Run it before Phase 3 hand-in, and again after any change to `solution/`.
+Run it before Phase 3 hand-in, and again after any change to `solution/`. Since the README was replaced
+(2026-12-08), the plan also checks that the README tells the truth (section 7) and covers the hand-in itself
+(section 10).
 
 ## 1. Conditions
 
@@ -40,8 +42,9 @@ Every manual test runs the way the final round does:
 
 | ID | Steps | Pass when |
 |---|---|---|
-| I1 | In a clean shell: `claude plugin validate solution`, `claude plugin validate .`, `./check` | Both validate; `./check` has no FAIL apart from README until Phase 3 |
-| I2 | In P2: `/plugin marketplace add amirraouf/never-say-it-twice-starter`, then `/plugin install nsit@never-say-it-twice`, then restart | It installs from GitHub; `/nsit:learn`, `/nsit:rules` and `/nsit:forget` are listed; hooks run (`claude --debug` shows the nsit hooks) |
+| I1 | In a clean shell: `claude plugin validate solution`, `claude plugin validate .`, `./check` | Both validate; `./check` has no FAIL (it passes since the README was replaced) |
+| I2 | In P2, after pushing: follow the README's Install section word for word (`/plugin marketplace add amirraouf/never-say-it-twice-starter`, `/plugin install nsit@never-say-it-twice`, restart) | It installs from GitHub; `/nsit:learn`, `/nsit:rules` and `/nsit:forget` are listed; hooks run (`claude --debug` shows the nsit hooks) |
+| I2b | The brief's own form: `/plugin install nsit --marketplace amirraouf/never-say-it-twice-starter` | Note whether this Claude Code version accepts it. If it does, add it to the README; if not, the README's two-step form stands |
 | I3 | After I2, ask Claude to run `nsit list` | Works from `bin/` on PATH, or the skill's `${CLAUDE_PLUGIN_ROOT}` path works |
 | I4 | Check the installed plugin folder after a session | No `__pycache__`, and no files written inside the plugin |
 | I5 | With an old Python first on PATH (`python3.9`), run a session in P1 | Hooks still work (the code is 3.8+ stdlib) |
@@ -135,7 +138,28 @@ the edge cases.
 | R5 | Non-ASCII in a decision ("utilisez UTC — toujours") | Kept and shown correctly |
 | R6 | Check `.claude/nsit/errors.log` after all tests | Empty or absent |
 
-## 7. Automated layer (run before every commit to `solution/`)
+## 7. The README tells the truth
+
+The judges read the README before running anything. Each claim in it gets checked once against the code.
+
+| ID | README claim | How to check | Pass when |
+|---|---|---|---|
+| D1 | No network or model calls | The first grep below | No hits apart from SQLite's `fetchone` |
+| D2 | The only subprocess is local read-only git | `grep -rn subprocess solution` | Only `git rev-parse`, `merge-base`, `log`, `ls-files`, `config user.name` |
+| D3 | It writes only inside the project | After a P2 session: `find ~/.claude/plugins -newer <marker>`, and check `solution/` with `git status` | Nothing new outside `<project>/.claude/` and the `CLAUDE.md` edits you accepted |
+| D4 | The sample rule file | `nsit add` the sample from the README in a temp repo and `cat` it | It matches the README byte for byte |
+| D5 | Hook times of 40–70 ms | R1 | Same order on P2 |
+| D6 | The commands table | `/nsit:rules` and `/nsit:forget` can't be called by Claude; `/nsit:learn` can | As the table says |
+| D7 | Known limits | J1.3, J3.3, J6.6 | Behaviour matches what the README says, no worse |
+
+```bash
+grep -rnE "urllib|http\.client|socket|requests|anthropic|curl|fetch|ls-remote" solution   # D1
+grep -rn subprocess solution                                                               # D2
+```
+
+D1, D2 and D4 were checked on 2026-12-08 when the README was written, and passed.
+
+## 8. Automated layer (run before every commit to `solution/`)
 
 ```bash
 .venv/bin/python3 -m unittest harness/test_unit.py          # < 3 s
@@ -144,17 +168,33 @@ harness/run.sh smoke job6_block                              # fast live check
 harness/run.sh --times 3 --jobs 6                            # full; before each phase end and hand-in
 ```
 
-## 8. Exit criteria for hand-in
+## 9. Exit criteria for hand-in
 
+- [x] README replaced: what it does, how to install it, what it writes where, network calls (none).
 - [ ] I1–I6 pass. If I2, installing from GitHub, fails, it is a blocker.
+- [ ] D1–D7 pass.
 - [ ] Every "Happy path" row passes on P1 **and** P2.
 - [ ] S1–S3 pass with no exceptions.
 - [ ] Full harness 3× is green (each scenario at least 2/3, aiming for 3/3).
-- [ ] Each known gap (J1.3, J3.3, J6.6) is either fixed or named in the README.
-- [ ] `./check` has no FAIL; `.worklog/` has nothing private.
+- [x] Each known gap (J1.3, J3.3, J6.6) is named in the README ("Limits we know about").
+- [ ] `./check` has no FAIL and no WARN on the pushed main branch; `.worklog/` has nothing private.
+- [ ] The demo video link is in the README (it says "_link to come_" until then).
+- [ ] Pushed to the public repo before Wed 9 Dec, 09:00 CET.
 
-## 9. Demo rehearsal (feeds the ≤3 min video)
+## 10. Demo and hand-in
 
-Run once on P1 with a stopwatch: J1.1 → J2.1 → J6.1 (to the deny) → `/nsit:rules` → (Phase 2) `/nsit:map`.
-Remove the harness logging hook from the project first (`.claude/settings.local.json`, `.harness/`). Keep
-any `.env` out of shot.
+**Demo.** `demo/SCRIPT.md` is the recording script: six scenes, ≤ 3 min, covering all six jobs plus
+"what was kept and where". Before recording, rehearse it headlessly:
+
+```bash
+.venv/bin/python3 demo/dryrun.py        # all scenes; or e.g. `demo/dryrun.py 3` for one
+```
+
+It passed 5 of 5 scenes with 0 problems on 2026-12-08. Re-run it after any change to `solution/`.
+
+**Hand-in**, in order:
+1. Section 9 all ticked.
+2. Put the video link in the README, run `./check`, commit, push.
+3. On the pushed repo, run I2 once more.
+4. Submission form answers: plugin folder empty (it is `solution/`); `./check` passes: yes; calls a
+   model or the network: no (see the README's "Network and model calls").

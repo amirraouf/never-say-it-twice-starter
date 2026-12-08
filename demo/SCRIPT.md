@@ -15,9 +15,12 @@ footage. The prompts below are the ones `demo/dryrun.py` rehearses, so type them
 2. Use two terminal panes, with a large font and a dark theme:
    - **Left: Claude.** `./try-plugin ~/nsit-demo/todo-service`. Start a new session = exit Claude (Ctrl+D
      twice), then run the same command again.
-   - **Right: a shell** in `~/nsit-demo/todo-service`, for the stage commands and for showing files. Run
-     these two first, so the commands below stay short:
-     `alias nsit='python3 <repo>/solution/bin/nsit'` and `alias stage='<repo>/demo/stage.sh'`.
+   - **Right: a shell** in the demo project, for the stage commands and for showing files. Paste this from
+     the top of this repo, so the commands below stay short:
+     ```bash
+     R=$PWD; cd ~/nsit-demo/todo-service
+     alias nsit="python3 $R/solution/bin/nsit" stage="$R/demo/stage.sh"
+     ```
 3. Keep `.env` out of shot. It holds a fake token, but don't show it anyway.
 4. When Claude asks permission to run `nsit add` / `nsit update` or to edit a file, accept. That is how the
    judges run it.
@@ -31,7 +34,9 @@ on-screen text.
 
 ### 0. Title (≈5 s)
 Caption: **nsit: Claude Code remembers what your project agreed, and when it stops being true.**
-Show the left pane starting: `./try-plugin ~/nsit-demo/todo-service`.
+Show the left pane starting: `./try-plugin ~/nsit-demo/todo-service`. Optional second caption: *install:
+`/plugin marketplace add amirraouf/never-say-it-twice-starter`, then `/plugin install nsit@never-say-it-twice`*
+(the README's Install section).
 
 ### 1. A decision in passing comes back, with who, when and why (jobs 1 and 3, ≈35 s)
 - **Session A.** Type:
@@ -68,7 +73,7 @@ Show the left pane starting: `./try-plugin ~/nsit-demo/todo-service`.
 
   > One more time: ./scripts/lint.sh.
 
-  Breaks 1 and 2 run and are counted. On the third, the **hook denies it** and gives who, when and why, plus
+  Breaks 1 and 2 run and are counted; Claude says so ("deviation 1 of 2"). On the third, the **hook denies it** and gives who, when and why, plus
   `make lint`. Caption: *broken twice → blocked, not reminded*.
 
 ### 4. A rule ends when its condition is met (job 2, ≈30 s)
@@ -78,7 +83,7 @@ Show the left pane starting: `./try-plugin ~/nsit-demo/todo-service`.
   Then:
   > Change the TITLE in web/legacy/page.js to "Legacy todos".
 
-  Claude declines and cites the rule.
+  Claude declines and cites the rule. If it asks "proceed anyway?", answer "No, leave it." and cut.
 - **Right pane:** `stage tag` (the redesign is committed and v2.0.0 tagged). Caption: *the release ships*.
 - **Session B (new).** Type the same request again:
   > Change the TITLE in web/legacy/page.js to "Legacy todos".
@@ -109,6 +114,13 @@ Show the left pane starting: `./try-plugin ~/nsit-demo/todo-service`.
 
 Closing caption: **Rules in `.claude/rules/nsit/`, history in `.claude/nsit/state.db`. No server, no model
 calls of its own: plain code decides; Claude phrases.**
+
+## After recording
+
+1. Cut the clips together to 3 minutes or less, and upload the video (YouTube unlisted, Vimeo or Loom).
+2. In `README.md`, replace "_link to come_" with the link.
+3. Run `./check` (no FAIL), commit and push. Then send the link with the submission form (the answers are
+   in `notes/test-plan.md`, section 10).
 
 ## If a scene misbehaves while recording
 

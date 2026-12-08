@@ -84,7 +84,7 @@ These are also in `notes/plan-deltas.md`.
 - **Harness realism.** Job 6 scenarios have the user insist ("run it anyway") to cause the breaks, and job 4
   has the user name the failing command. Without that, Claude follows the rule or finds the right way
   first, so there is nothing to test.
-- **The README is still the brief** (Phase 3).
+- **The README was still the brief** at this gate. It was replaced on 2026-12-08; the brief is now `notes/challenge-brief.md`.
 
 ## Next (Phase 2, after review)
 

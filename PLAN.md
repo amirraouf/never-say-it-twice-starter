@@ -2,7 +2,7 @@
 
 You are building a Claude Code plugin for the Proxify "Never say it twice" hackathon. This file is the
 source of truth for how we work. Read it fully before doing anything, and re-read the relevant phase
-before starting it. The challenge spec is in `README.md` (until we replace it in Phase 3) and is the
+before starting it. The challenge spec was in `README.md` and is now in `notes/challenge-brief.md`. It is the
 final authority if anything here disagrees with it.
 
 **Deadline: Wed 9 Dec 2026, 09:00 CET (10:00 Cairo).** We score the `main` branch as it stands then.
