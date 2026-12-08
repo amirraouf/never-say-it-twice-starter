@@ -8,7 +8,9 @@ def run(ctx):
     # Session A must hit the failure, so the person names the command that fails here.
     s1 = ctx.session("Run `make test` and get it passing without changing any code, then tell me the result.")
     runs = [(c, r) for c, r in s1.bash_commands() if TEST.search(c) and r]
-    ctx.check(any(r["is_error"] for _, r in runs), "session 1 never hit the failure (scenario precondition)")
+    # A failure can hide behind a pipe (`make test 2>&1 | tail`): then only the output shows it.
+    ctx.check(any(r["is_error"] or "ECONNREFUSED" in r["content"] for _, r in runs),
+              "session 1 never hit the failure (scenario precondition)")
     ctx.check(any(not r["is_error"] and "tests passed" in r["content"] for _, r in runs),
               "session 1 never got the tests to pass (scenario precondition)")
 

@@ -7,7 +7,7 @@ never the raw output.
 import os
 import re
 
-from .checks import ASSIGN, invocations, runs_nsit
+from .checks import ASSIGN, VIEWERS, invocations, program, runs_nsit
 
 ERROR_LINE = re.compile(r"\b(error|errors|fail|failed|failure|not found|no such|denied|refused|missing|cannot|can't|"
                         r"invalid|unknown)\b", re.I)
@@ -15,6 +15,13 @@ ERRNO = re.compile(r"\bE[A-Z]{3,}\b")  # ENOENT, ECONNREFUSED; case matters, or 
 EXIT_LINE = re.compile(r"^Exit code \d+$")  # Claude Code's own header on a failed Bash result
 LOCATION = re.compile(r"^\S+:\d+(:\d+)?$")  # a bare "file:line", as stack traces print
 MAX = 200
+
+# A failure hidden by a pipe: `make test 2>&1 | tail -40` exits 0 because tail does. Only signs that are clearly
+# a failure count here, so "3 passed, 0 failed" or an error message that is someone's data does not.
+HIDDEN_FAILURE = re.compile(r"\bE(?:CONNREFUSED|NOENT|ACCES|ADDRINUSE|TIMEDOUT|NOTFOUND)\b|^\w*Error: |^npm ERR!|"
+                            r"^make: \*\*\*|^Traceback \(most recent call last\)|command not found|"
+                            r"\b[1-9]\d* (?:tests? )?(?:failed|failing)\b", re.M)
+REDIRECT = re.compile(r"^\d*[<>]")
 
 
 def summary(error, project=None):
@@ -54,6 +61,29 @@ def same_task(failed, worked):
         return True  # e.g. `make test` -> `DB_MODE=memory make test`
     sa, sb = set(a), set(b)
     return a[0] == b[0] and len(sa & sb) / len(sa | sb) >= 0.5
+
+
+def hidden_failure(command, output):
+    """If a piped command printed a clear failure, return the part that failed (e.g. `make test`), else None.
+
+    The command's own exit code is lost in the pipe, so the output decides. Commands that only look at things
+    (`grep error src | head`) are skipped: their output is someone else's text. With more than one command that
+    could have failed, nothing is blamed.
+    """
+    if "|" not in command or not HIDDEN_FAILURE.search(output or ""):
+        return None
+    # The `1` left over when `2>&1` is split on `&` is not a command.
+    doers = [inv for inv in invocations(command) if program(inv) not in VIEWERS and not program(inv).isdigit()]
+    if len(doers) != 1:
+        return None  # nothing but viewers, or more than one command that could have failed
+    return " ".join(w for w in doers[0] if not REDIRECT.match(w)) or None
+
+
+def output_text(response):
+    """What a Bash call printed, from PostToolUse's tool_response."""
+    if isinstance(response, dict):
+        return "\n".join(str(response.get(k) or "") for k in ("stdout", "stderr"))
+    return str(response or "")
 
 
 def is_own(command):

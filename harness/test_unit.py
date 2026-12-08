@@ -13,7 +13,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "solution"))
 
-from nsit import capture, checks, cli, failures, hooks, rules, topics  # noqa: E402
+from nsit import capture, checks, cli, failures, graph, hooks, rules, topics  # noqa: E402
 from nsit.redact import redact  # noqa: E402
 from nsit.store import Store  # noqa: E402
 
@@ -251,6 +251,23 @@ class Job4Failures(Project):
         self.assertNotIn("unit-secret-value-123", dump)
 
 
+    def test_failure_hidden_by_a_pipe_is_learned(self):
+        piped = "cat Makefile && make test 2>&1 | tail -40"
+        self.hook("PostToolUse", session_id="s1", tool_name="Bash", tool_input={"command": piped},
+                  tool_response={"stdout": "test:\n\tnode test/run.js\n" + self.ERR, "stderr": ""})
+        self.assertEqual([f["command"] for f in db(self.dir, "open_failures", "s1")], ["make test"])
+        note = self.ok("DB_MODE=memory make test 2>&1 | tail -5")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("`make test` failed", note)
+
+    def test_hidden_failure_needs_clear_signs(self):
+        err = "Error: connect ECONNREFUSED 127.0.0.1:5432"
+        self.assertIsNone(failures.hidden_failure("make test | tail", "3 tests passed, 0 failed"))
+        self.assertIsNone(failures.hidden_failure("grep -rn Error src | head", err))  # only looking
+        self.assertIsNone(failures.hidden_failure("make build && make test | tail", err))  # which one failed?
+        self.assertIsNone(failures.hidden_failure("make test", err))  # no pipe: the exit code tells
+        self.assertEqual(failures.hidden_failure("npm test 2>&1 | head -20", "2 tests failed"), "npm test")
+
+
 class Job4Fixes(Project):
     REAL = ("Exit code 2\n\n> todo-service@1.0.0 test\n> make test\n\n"
             "/private/var/folders/xy/T/nsit-job4_failure-h76d/project/api/db.js:9\n  throw err;\n  ^\n\n"
@@ -350,6 +367,34 @@ class Job5Clean(Project):
         out = self.hook("UserPromptSubmit", session_id="s", prompt="Change of plan: never pass FAST=1 to make "
                         "test any more, always DB_MODE=memory make test with the full suite")
         self.assertIn("CLAUDE.md:", out["hookSpecificOutput"]["additionalContext"])
+
+
+
+class Map(Project):
+    def test_map_shows_active_and_gone_rules(self):
+        self.nsit("add", "--id", "lint", "--text", "Use make lint.", "--match-pattern", r"scripts/lint\.sh",
+                  "--replace", "make lint")
+        self.nsit("add", "--id", "legacy", "--text", "Leave web/legacy alone.", "--paths", "web/legacy/**",
+                  "--expires-kind", "tag", "--expires-value", "v2.0.0")
+        self.nsit("retire", "--id", "legacy", "--reason", "shipped")
+        out, data = graph.write(self.dir)
+        by_id = {r["id"]: r for r in data["rules"]}
+        self.assertEqual(by_id["lint"]["status"], "remind")
+        self.assertIsNone(by_id["lint"]["ended"])
+        self.assertEqual(by_id["legacy"]["status"], "retired")  # rebuilt from its history
+        self.assertEqual(by_id["legacy"]["paths"], ["web/legacy/**"])
+        self.assertEqual([e["kind"] for e in by_id["legacy"]["events"]], ["created", "retired"])
+        self.assertTrue(out.endswith(os.path.join(".claude", "nsit", "map.html")))
+
+    def test_map_redacts_and_cannot_break_out_of_its_script(self):
+        os.makedirs(os.path.join(self.dir, rules.RULES_DIR))
+        with open(os.path.join(self.dir, rules.RULES_DIR, "hand.md"), "w") as f:  # edited by hand, unredacted
+            f.write('---\nnsit:\n  id: "hand"\n---\nToken unit-secret-value-123 </script><b>x</b>\n')
+        out, _ = graph.write(self.dir)
+        page = read(out)
+        self.assertNotIn("unit-secret-value-123", page)
+        self.assertNotIn("</script><b>", page)
+        self.assertNotIn("http", page.replace("http://www.w3.org/2000/svg", ""))  # nothing loaded from anywhere
 
 
 if __name__ == "__main__":

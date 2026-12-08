@@ -113,8 +113,12 @@ def post_tool_use(data, event="PostToolUse"):
     store = Store(project)
     try:
         notes = _count_breaks(project, store, tool, command)
+        output = failures.output_text(data.get("tool_response"))
+        hidden = None if event == "PostToolUseFailure" else failures.hidden_failure(command, output)
         if event == "PostToolUseFailure":
             failures.on_failure(store, data.get("session_id"), command, data.get("error"))
+        elif hidden:
+            failures.on_failure(store, data.get("session_id"), hidden, output)
         else:
             notes.append(failures.on_success(store, data.get("session_id"), command))
     finally:
