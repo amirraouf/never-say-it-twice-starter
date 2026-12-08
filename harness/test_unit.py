@@ -338,6 +338,12 @@ class Job5Clean(Project):
         self.assertIn("same topic as nsit rule full", ctx)
         self.assertIsNone(self.hook("SessionStart"))  # reported once
 
+    def test_html_comments_are_not_instructions(self):
+        with open(os.path.join(self.dir, "CLAUDE.md"), "a") as f:
+            f.write("<!-- DO NOT EDIT this generated section -->\n<!--\nsome note line here, long enough\n-->\n"
+                    "<!-- DO NOT EDIT this generated section -->\n")
+        self.assertEqual(topics.hygiene(self.dir), [])
+
     def test_capture_points_at_claude_md_line(self):
         with open(os.path.join(self.dir, "CLAUDE.md"), "a") as f:
             f.write("Run the tests with `FAST=1 DB_MODE=memory make test` to keep them quick.\n")

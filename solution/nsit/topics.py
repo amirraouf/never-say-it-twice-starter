@@ -73,10 +73,16 @@ def instruction_lines(project):
         except OSError:
             continue
         in_front = bool(lines) and lines[0].strip() == "---"
+        in_comment = False
         for i, line in enumerate(lines, 1):
             if in_front:
                 if i > 1 and line.strip() == "---":
                     in_front = False
+                continue
+            # Claude Code strips block-level HTML comments before Claude reads the file, so skip them too.
+            stripped = line.strip()
+            if in_comment or stripped.startswith("<!--"):
+                in_comment = "-->" not in stripped
                 continue
             out.append((rel, i, line))
     return out
