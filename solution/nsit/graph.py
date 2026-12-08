@@ -8,7 +8,7 @@ condition. Rules that were retired or expired are rebuilt from their history and
 import json
 import os
 
-from . import checks, rules
+from . import checks, rules, usage
 from .redact import redact
 from .store import STATE_DIR, Store
 
@@ -54,6 +54,9 @@ def _row(project, store, rule, status, ended=None):
         "ended": ended,
         "stale": stale,
         "violations": store.violations(rule.id),
+        "hits": store.hits(rule.id)["count"], "last_hit": store.hits(rule.id)["last_seen"],
+        "measurable": usage.measurable(rule),
+        "idle": not ended and any(e["kind"] == "idle" for e in store.events(rule.id)[-1:]),
         "events": [{"ts": e["ts"], "kind": e["kind"], "reason": e["reason"]} for e in store.events(rule.id)],
     }
 
@@ -66,7 +69,8 @@ def collect(project):
         for rule, last in _gone_rules(store, {r.id for r in active}):
             rows.append(_row(project, store, rule, last["kind"], ended="%s %s: %s" % (
                 last["kind"], last["ts"][:10], last["reason"])))
-        notes = [{"ts": e["ts"], "reason": e["reason"]} for e in store.events(kind="hygiene")]
+        notes = [{"ts": e["ts"], "reason": e["reason"]} for e in store.events()
+                 if e["kind"] in ("hygiene", "keeps-failing")]
     finally:
         store.close()
     return _redacted({"project": os.path.basename(project.rstrip(os.sep)), "rules": rows, "notes": notes},
@@ -199,7 +203,7 @@ ol.events .t { color: var(--muted); font-size: 12px; }
     [active.filter(function (r) { return r.status === "block"; }).length, "blocking"],
     [data.rules.length - active.length, "retired or expired"],
     [data.rules.reduce(function (n, r) { return n + r.violations; }, 0), "times broken"],
-    [active.filter(function (r) { return r.stale.length || r.expiry_met; }).length, "need attention"]
+    [active.filter(function (r) { return r.stale.length || r.expiry_met || r.idle; }).length, "need attention"]
   ];
   var statsEl = document.getElementById("stats");
   stats.forEach(function (s) {
@@ -283,6 +287,7 @@ ol.events .t { color: var(--muted); font-size: 12px; }
     order.forEach(function (r, i) {
       var key = r.id + "#" + i, colour = COLOUR[r.status] || "var(--remind)";
       var flag = r.ended ? r.status : r.stale.length ? "stale: " + r.stale[0] : r.expiry_met ? "ends at next start" :
+                 r.idle ? "quiet: never comes up" :
                  r.violations ? "broken " + r.violations + "x" : r.status === "block" ? "blocking" : "";
       var g = box(1, y(i), colour, r.text || r.id, r.id + (flag ? " · " + flag : ""), "rule" + (r.ended ? " gone" : ""));
       g.setAttribute("tabindex", "0");
@@ -350,6 +355,9 @@ ol.events .t { color: var(--muted); font-size: 12px; }
       item("Command check", w);
     }
     item("Times broken", r.violations ? String(r.violations) : "");
+    item("Came up", !r.measurable ? "loads every session, so it can't be measured" :
+         r.hits ? r.hits + " time(s), last " + r.last_hit.replace("T", " ") : "not yet");
+    item("Quiet", r.idle ? "hasn't come up for a while; it may no longer matter (/nsit:forget " + r.id + ")" : "", "warn");
     item("Ends", r.expiry ? r.expiry + (r.expiry_met ? " (met: " + r.expiry_met + "; retired at the next session start)" : "") : "");
     item("Stale", r.stale.join("; "), "warn");
     if (r.events.length) {
@@ -369,7 +377,7 @@ ol.events .t { color: var(--muted); font-size: 12px; }
   if (data.notes.length) {
     var n = document.getElementById("notes");
     n.hidden = false;
-    var h3 = el("h3"); h3.textContent = "Notes on the instruction files"; n.appendChild(h3);
+    var h3 = el("h3"); h3.textContent = "Notes: instruction files and commands that keep failing"; n.appendChild(h3);
     var ul = el("ul");
     data.notes.forEach(function (x) { var li = el("li"); li.textContent = x.reason + " (" + x.ts.slice(0, 10) + ")"; ul.appendChild(li); });
     n.appendChild(ul);

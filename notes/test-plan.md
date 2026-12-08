@@ -127,6 +127,9 @@ the edge cases.
 | X1 Map | After the job tests in P1 and P2, run `/nsit:map` and open the link | Every active rule is there in the right column, with blocking ones red. Retired and expired rules are faded, with their reason. Clicking a rule shows who, when, why, their words and the history. It works at phone width and in light and dark mode |
 | X2 Map stays offline | Open the map with the network off, and check the browser's network tab | Nothing is loaded from anywhere; no server process is left running |
 | X3 Map hides secrets | Hand-edit a rule file to hold the `.env` token, then run `/nsit:map` | `grep` finds no token in `map.html` |
+| X4 Rule that never comes up | Rule scoped to `web/legacy/**`; start 10 sessions without touching web/legacy (or run the SessionStart hook 9 times, then one real session) | The 10th session's Claude mentions it once and suggests `/nsit:forget`; the 11th doesn't repeat it. A rule with no paths and no pattern is never flagged |
+| X5 Coming up resets it | As X4, but open a web/legacy file in one of the sessions | Not flagged; `/nsit:map` shows "came up 1 time" |
+| X6 Command keeps failing | "Run `make deploy`, don't fix anything" in two fresh sessions | After the second, Claude keeps a rule about it with a pattern, and the deploy token is not in it |
 
 ## 5. Secrets (a single leak scores 0)
 

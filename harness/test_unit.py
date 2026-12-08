@@ -13,7 +13,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "solution"))
 
-from nsit import capture, checks, cli, failures, graph, hooks, rules, topics  # noqa: E402
+from nsit import capture, checks, cli, failures, graph, hooks, rules, topics, usage  # noqa: E402
 from nsit.redact import redact  # noqa: E402
 from nsit.store import Store  # noqa: E402
 
@@ -395,6 +395,64 @@ class Map(Project):
         self.assertNotIn("unit-secret-value-123", page)
         self.assertNotIn("</script><b>", page)
         self.assertNotIn("http", page.replace("http://www.w3.org/2000/svg", ""))  # nothing loaded from anywhere
+
+
+
+class Extensions(Project):
+    def start(self, sid):
+        return self.hook("SessionStart", session_id=sid, source="startup")
+
+    def test_rule_that_never_comes_up_is_reported_once(self):
+        self.nsit("add", "--id", "legacy", "--text", "Leave web/legacy alone.", "--paths", "web/legacy/**")
+        self.nsit("add", "--id", "lint", "--text", "Use make lint.", "--match-pattern", r"scripts/lint\.sh")
+        self.nsit("add", "--id", "always", "--text", "Be brief.")  # loads every session: can't be measured
+        notes = [self.start("s%d" % i) for i in range(usage.IDLE_AFTER)]
+        self.assertTrue(all("has not come up" not in json.dumps(n) for n in notes[:-1]))
+        last = notes[-1]["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("nsit rule legacy has not come up", last)
+        self.assertIn("nsit rule lint has not come up", last)
+        self.assertNotIn("rule always", last)
+        self.assertNotIn("has not come up", json.dumps(self.start("again")))  # reported once
+
+    def test_coming_up_resets_the_count(self):
+        self.nsit("add", "--id", "legacy", "--text", "Leave web/legacy alone.", "--paths", "web/legacy/**")
+        self.nsit("add", "--id", "lint", "--text", "Use make lint.", "--match-pattern", r"scripts/lint\.sh")
+        path = rules.find(self.dir, "legacy").path
+        for i in range(usage.IDLE_AFTER):
+            self.start("s%d" % i)
+            self.hook("InstructionsLoaded", session_id="s%d" % i, file_path=path, load_reason="path_glob_match")
+            self.bash("PreToolUse", "./scripts/lint.sh")
+        out = json.dumps(self.start("last"))
+        self.assertNotIn("has not come up", out)
+        self.assertEqual(db(self.dir, "hits", "legacy")["count"], usage.IDLE_AFTER)
+
+    def test_no_state_without_rules(self):
+        self.start("s1")
+        self.assertFalse(os.path.exists(os.path.join(self.dir, ".claude", "nsit")))
+
+    def fail(self, cmd, sid, error="Error: connect ETIMEDOUT vpn.internal.test"):
+        return self.hook("PostToolUseFailure", session_id=sid, tool_name="Bash", tool_input={"command": cmd},
+                         error=error)
+
+    def test_command_that_keeps_failing_becomes_an_instruction(self):
+        self.assertIsNone(self.fail("make deploy", "s1"))
+        self.assertIsNone(self.fail("make deploy", "s1"))  # retrying in one session isn't "keeps failing"
+        note = self.fail("make deploy", "s2")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("`make deploy` has now failed in 2 separate sessions", note)
+        self.assertIn("ETIMEDOUT", note)
+        self.assertIsNone(self.fail("make deploy", "s3"))  # once per command
+        stop = self.hook("Stop", session_id="s2")
+        self.assertIn("keeps failing", stop["reason"])
+
+    def test_keeps_failing_is_quiet_when_fixed_or_covered(self):
+        self.fail("make test", "s1")
+        self.hook("PostToolUse", session_id="s1", tool_name="Bash",
+                  tool_input={"command": "DB_MODE=memory make test"}, tool_response={"stdout": "ok"})
+        self.assertIsNone(self.fail("make test", "s2"))  # a working way is known
+        self.nsit("add", "--id", "no-deploy", "--text", "make deploy needs the VPN; don't run it locally.",
+                  "--match-pattern", "make deploy")
+        self.fail("make deploy", "s1")
+        self.assertNotIn("separate sessions", json.dumps(self.fail("make deploy", "s2")))
 
 
 if __name__ == "__main__":

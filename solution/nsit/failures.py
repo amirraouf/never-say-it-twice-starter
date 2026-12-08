@@ -4,10 +4,12 @@ Deterministic: the plugin only notices that a failure was followed by a working 
 who words the rule with /nsit:learn. Only a redacted command and a one-line error summary are stored,
 never the raw output.
 """
+import json
 import os
 import re
 
-from .checks import ASSIGN, VIEWERS, invocations, program, runs_nsit
+from . import rules
+from .checks import ASSIGN, VIEWERS, invocations, matches, program, runs_nsit
 
 ERROR_LINE = re.compile(r"\b(error|errors|fail|failed|failure|not found|no such|denied|refused|missing|cannot|can't|"
                         r"invalid|unknown)\b", re.I)
@@ -15,6 +17,7 @@ ERRNO = re.compile(r"\bE[A-Z]{3,}\b")  # ENOENT, ECONNREFUSED; case matters, or 
 EXIT_LINE = re.compile(r"^Exit code \d+$")  # Claude Code's own header on a failed Bash result
 LOCATION = re.compile(r"^\S+:\d+(:\d+)?$")  # a bare "file:line", as stack traces print
 MAX = 200
+REPEAT_SESSIONS = 2  # failing the same way in this many sessions, never fixed, makes it worth an instruction
 
 # A failure hidden by a pipe: `make test 2>&1 | tail -40` exits 0 because tail does. Only signs that are clearly
 # a failure count here, so "3 passed, 0 failed" or an error message that is someone's data does not.
@@ -91,10 +94,34 @@ def is_own(command):
 
 
 def on_failure(store, session_id, command, error):
+    """Record the failure. If the command keeps failing across sessions and nothing fixed it, return a note."""
     if is_own(command):
         return None
     store.add_failure(session_id, command, summary(error, store.project))
-    return None
+    return keeps_failing(store, session_id, command)
+
+
+def keeps_failing(store, session_id, command):
+    """A command that failed the same way in REPEAT_SESSIONS sessions and was never fixed is something about
+    the project worth an instruction, even with no working way found yet. Reported once per command."""
+    key = " ".join(words(command))
+    same = [f for f in store.failures() if " ".join(words(f["command"])) == key]
+    if any(f["resolved_by"] for f in same) or len({f["session_id"] for f in same}) < REPEAT_SESSIONS:
+        return None
+    if any(e["detail"] == store._r(json.dumps(key)) for e in store.events(kind="keeps-failing")):
+        return None
+    if any(matches(r, "Bash", command) or key in r.text for r in rules.load_all(store.project)):
+        return None  # a rule already covers it
+    error = same[-1]["error"] or "no error text"
+    sessions = len({f["session_id"] for f in same})
+    store.event(None, "keeps-failing", "`%s` failed in %d sessions: %s" % (command, sessions, error), key)
+    store.add_pending(session_id, "`%s` keeps failing (%s)" % (command, error), kind="repeat")
+    return ("`%s` has now failed in %d separate sessions, the same way each time (%s), and no session found a "
+            "way that works. That is something about this project the next session should know before trying "
+            "it again. If the cause is clear (or the person knows it), the nsit:learn skill can keep it as a "
+            "project rule: what to do instead, or that this command doesn't work here and why, with "
+            "--match-pattern so the plugin reminds whoever runs it." % (command, sessions, error))
+
 
 
 def on_success(store, session_id, command):
