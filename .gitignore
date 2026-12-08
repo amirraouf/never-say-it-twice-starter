@@ -1,3 +1,4 @@
 harness/out/
 __pycache__/
 .venv/
+**.mp4
